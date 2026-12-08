@@ -32,6 +32,12 @@ OpenAI and OpenAI-compatible gateways are also supported through `core/llm.py`.
   key. The default endpoint/model target OpenRouter; the model ID is optional.
   Tool calling depends on the model. Speech-to-text and speech output require a
   gateway that also proxies OpenAI audio APIs (OpenRouter chat alone does not).
+- **FreeLLMAPI (optional):** use its local OpenAI-compatible router as the
+  assistant's chat brain. Start FreeLLMAPI separately, add your upstream
+  provider keys in its dashboard, then choose **FREELLMAPI — local router** in
+  ADHITHIYA setup and paste its unified API key. The preset targets
+  `http://localhost:3001/v1` with model `auto`, letting FreeLLMAPI select and
+  fail over between models in its configured routing chain.
 
 ---
 
@@ -257,6 +263,13 @@ locally in
 Accessibility and Screen Recording** in *System Settings → Privacy & Security*
 when prompted.
 
+To use [FreeLLMAPI](https://github.com/tashfeenahmed/freellmapi), run its
+desktop app or server separately and configure provider keys in its dashboard.
+Copy the unified key from its Keys page, then select **FREELLMAPI — local
+router** in ADHITHIYA's setup. The preset uses `http://localhost:3001/v1` and
+`auto`; change these only if your router listens elsewhere or you want a
+specific model/routing profile.
+
 > ### 🍎 On macOS 12 (Monterey)?
 > Use **Python 3.11–3.13**. The launchers auto-detect macOS 12 and install
 > `requirements-macos12.txt` — versions of PyQt6, opencv and numpy that still
@@ -316,6 +329,17 @@ For a gateway, choose it in the setup screen or use a configuration like this
   "provider": "gateway",
   "gateway_api_key": "YOUR_GATEWAY_API_KEY",
   "gateway_base_url": "https://openrouter.ai/api/v1"
+}
+```
+
+For FreeLLMAPI's local router, use its unified key and `auto` model:
+
+```json
+{
+  "provider": "gateway",
+  "gateway_api_key": "YOUR_FREELLMAPI_UNIFIED_KEY",
+  "gateway_base_url": "http://localhost:3001/v1",
+  "gateway_model": "auto"
 }
 ```
 

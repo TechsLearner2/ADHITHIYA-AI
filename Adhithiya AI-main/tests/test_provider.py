@@ -97,6 +97,33 @@ def test_gateway_provider_defaults_and_overrides(monkeypatch):
     assert llm.gateway_base_url() == "https://gateway.example/v1"
 
 
+def test_freellmapi_gateway_uses_local_url_and_auto_routing(monkeypatch):
+    config = {
+        "provider": "gateway",
+        "gateway_api_key": "freellmapi-test-key",
+        "gateway_base_url": "http://localhost:3001/v1",
+        "gateway_model": "auto",
+    }
+    captured = {}
+
+    class _OpenAIStub:
+        def __init__(self, **kwargs):
+            captured.update(kwargs)
+
+    monkeypatch.setattr(llm, "_cfg", lambda: config)
+    monkeypatch.setattr(llm, "_OpenAI", _OpenAIStub)
+    llm._client()
+    assert captured["api_key"] == "freellmapi-test-key"
+    assert captured["base_url"] == "http://localhost:3001/v1"
+
+    calls = []
+    monkeypatch.setattr(llm, "_client", lambda: _Client(
+        lambda kwargs: (calls.append(kwargs) or _Resp(_Msg(content="hello")))))
+    result = llm.chat([{"role": "user", "content": "hi"}])
+    assert result["text"] == "hello"
+    assert calls[0]["model"] == "auto"
+
+
 def test_gateway_key_autodetects_or_requires_choice_when_multiple(monkeypatch):
     monkeypatch.setattr(llm, "_cfg", lambda: {"gateway_api_key": "gateway-test"})
     assert llm.provider() == "gateway"

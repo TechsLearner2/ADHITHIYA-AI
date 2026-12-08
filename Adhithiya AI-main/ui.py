@@ -69,6 +69,8 @@ _LEFT_W  = 148
 _RIGHT_W = 340
 
 _OS = platform.system()  # "Windows" | "Darwin" | "Linux"
+FREELLMAPI_BASE_URL = "http://localhost:3001/v1"
+FREELLMAPI_MODEL = "auto"
 
 
 class C:
@@ -1077,10 +1079,15 @@ class SetupOverlay(QWidget):
         sep.setStyleSheet(f"color: {C.BORDER};"); layout.addWidget(sep)
         layout.addSpacing(4)
 
-        _prov = _active_provider()
-        if _prov not in {"groq", "openai", "gateway"}:
-            _prov = "auto"
         config = _read_full_config()
+        _prov = _active_provider()
+        configured_gateway_url = str(
+            config.get("gateway_base_url") or config.get("gateway_url") or ""
+        ).strip().rstrip("/")
+        if _prov == "gateway" and configured_gateway_url == FREELLMAPI_BASE_URL:
+            _prov = "freellmapi"
+        if _prov not in {"groq", "openai", "gateway", "freellmapi"}:
+            _prov = "auto"
         from core.llm import DEFAULT_GATEWAY_BASE_URL, DEFAULT_GATEWAY_CHAT_MODEL
 
         layout.addWidget(_lbl("AI PROVIDER", 8, color=C.TEXT_DIM,
@@ -1090,6 +1097,7 @@ class SetupOverlay(QWidget):
         self._provider_input.addItem("GROQ — free cloud", "groq")
         self._provider_input.addItem("OPENAI — paid cloud", "openai")
         self._provider_input.addItem("OPENAI-COMPATIBLE GATEWAY", "gateway")
+        self._provider_input.addItem("FREELLMAPI — local router", "freellmapi")
         self._provider_input.setCurrentIndex(
             max(0, self._provider_input.findData(_prov)))
         self._provider_input.setFixedHeight(32)
@@ -1253,11 +1261,21 @@ class SetupOverlay(QWidget):
             "groq": ("GROQ API KEY", "gsk-…"),
             "openai": ("OPENAI API KEY", "sk-…"),
             "gateway": ("GATEWAY API KEY", "gateway key"),
+            "freellmapi": ("FREELLMAPI UNIFIED API KEY", "key from the FreeLLMAPI dashboard"),
         }
         label, placeholder = labels.get(provider, labels["auto"])
         self._key_label.setText(label)
         self._key_input.setPlaceholderText(placeholder)
-        show_gateway = provider in {"gateway", "auto"}
+        show_gateway = provider in {"gateway", "freellmapi", "auto"}
+        if provider == "freellmapi":
+            self._gateway_url_input.setText(FREELLMAPI_BASE_URL)
+            self._gateway_model_input.setText(FREELLMAPI_MODEL)
+            self._gateway_url_label.setText("FREELLMAPI BASE URL")
+            self._gateway_model_label.setText("FREELLMAPI ROUTING MODEL")
+        else:
+            self._gateway_url_label.setText(
+                "GATEWAY BASE URL (only for gateway mode)")
+            self._gateway_model_label.setText("GATEWAY MODEL ID (optional)")
         self._gateway_url_label.setVisible(show_gateway)
         self._gateway_url_input.setVisible(show_gateway)
         self._gateway_model_label.setVisible(show_gateway)
@@ -1293,6 +1311,7 @@ class SetupOverlay(QWidget):
     def _submit(self):
         selected_provider = self._provider_input.currentData() or "auto"
         auto_detected = selected_provider == "auto"
+        provider = "gateway" if selected_provider == "freellmapi" else selected_provider
         key = self._key_input.text().strip()
         if not key:
             self._key_input.setStyleSheet(
@@ -1303,7 +1322,6 @@ class SetupOverlay(QWidget):
 
         gateway_url = ""
         gateway_model = ""
-        provider = selected_provider
         if auto_detected:
             gateway_url = self._gateway_url_input.text().strip()
             from core.llm import infer_provider_from_api_key
