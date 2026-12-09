@@ -331,3 +331,13 @@ future regression cannot hide the same way.
 Tataka's Nagapasha blocks all damage at 100%, Agneyastra breaks it, damage then
 flows to 13%. Sharanagati tested against a Narayanastra warlord: standing still
 with the weapon stowed sets `broken` and fires the pacify toast.
+
+| 45 | The ward could be broken with any astra | the "answer reported once" flag was checked at the top of `pratyastraCheck`, so after the first wrong shot the function returned before comparing anything. | the warn-once flag is now cosmetic only and never gates the break |
+| 46 | Atikaya could not be beaten at all | his astra was the Brahmadanda, which by the tradition has **no** counter, and he is not the Narayanastra, so neither the pratyastra nor the surrender path could open him. | he now carries the Brahmastra, the astra Lakshmana actually used on him; and any warded warlord with no counter and no surrender path now has the ward lapse after 9 s, with a cooldown, so no future binding can hard-lock a run |
+| 47 | The Narayanastra could be answered by a wrong astra | the same flag bug as #45. | fixed with #45; verified that a wrong astra leaves `warded=true` and deals 0 |
+| 48 | The serpent weapons were answered by the wrong astra | the dataset pointed the Nagastra at Vayavyastra. In the tradition the only answer to a serpent weapon is the Garudastra, the bird above the snakes. | corrected; the chart derives from the data so it followed automatically |
+| 49 | The boss bar overlapped the objective pill | both were absolutely positioned near the top of the screen. | boss panel moved below it, at both viewport breakpoints |
+
+**Discrimination re-tested after #45/#47** (fresh run, wrong astra chosen before the ward
+rises so it cannot be pre-broken): NAGASTRA against Tataka's Nagapasha →
+`warded=true`, 0 damage. AGNEYASTRA against the same ward → broken, damage flows.
