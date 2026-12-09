@@ -27,6 +27,8 @@ CONFIG_DIR  = get_data_dir() / "config"
 CONFIG_FILE = CONFIG_DIR / "api_keys.json"
 DEFAULT_ASSISTANT_NAME = "ADHITHIYA"
 DEFAULT_WAKE_WORD = "ADHITHIYA"
+FREELLMAPI_BASE_URL = "http://127.0.0.1:31415/v1"
+FREELLMAPI_MODEL = "auto"
 DEFAULT_SELF_RECOVERY_CONFIG = {
     "enabled": True,
     "max_attempts": 2,
@@ -146,6 +148,65 @@ def save_api_keys(api_key: str, provider: str | None = None, *,
         data["assistant_name"] = assistant_name.strip() or DEFAULT_ASSISTANT_NAME
 
     _atomic_save(data)
+
+
+def save_builtin_hybrid_settings(
+    os_system: str,
+    cloud_provider: str | None = None,
+    api_key: str = "",
+    *,
+    gateway_base_url: str = "",
+    gateway_model: str = "",
+    assistant_name: str | None = None,
+) -> None:
+    """Configure FreeLLMAPI-first routing with the local brain as fallback."""
+    data = load_api_keys()
+    selected = str(cloud_provider or "").strip().lower()
+    key = str(api_key or "").strip()
+    base_url = str(gateway_base_url or "").strip()
+
+    if selected == "freellmapi":
+        selected = "gateway"
+    if selected in ("", "auto"):
+        if base_url.rstrip("/") == FREELLMAPI_BASE_URL.rstrip("/") and key:
+            selected = "gateway"
+        else:
+            selected = ""
+    if selected and selected != "gateway":
+        raise ValueError("Hybrid setup supports FreeLLMAPI only.")
+    if selected and base_url and base_url.rstrip("/") != FREELLMAPI_BASE_URL.rstrip("/"):
+        raise ValueError("Hybrid setup supports the FreeLLMAPI endpoint only.")
+    if selected:
+        data["gateway_base_url"] = FREELLMAPI_BASE_URL
+        data["gateway_model"] = FREELLMAPI_MODEL
+        if key:
+            data["gateway_api_key"] = key
+    else:
+        existing_url = str(
+            data.get("gateway_base_url") or data.get("gateway_url") or ""
+        ).strip().rstrip("/")
+        if (existing_url == FREELLMAPI_BASE_URL.rstrip("/")
+                and (data.get("gateway_api_key") or data.get("api_key"))):
+            selected = "gateway"
+        elif base_url.rstrip("/") == FREELLMAPI_BASE_URL.rstrip("/"):
+            generic_key = str(data.get("api_key") or "").strip()
+            if generic_key:
+                data["gateway_api_key"] = generic_key
+                data["gateway_base_url"] = FREELLMAPI_BASE_URL
+                data["gateway_model"] = FREELLMAPI_MODEL
+                selected = "gateway"
+
+    data["provider"] = "builtin"
+    data["builtin_hybrid"] = "true"
+    if selected and (data.get("gateway_api_key") or data.get("api_key")):
+        data["builtin_hybrid_provider"] = selected
+    else:
+        data.pop("builtin_hybrid_provider", None)
+    data["os_system"] = os_system
+    if assistant_name is not None and not data.get("assistant_name"):
+        data["assistant_name"] = assistant_name.strip() or DEFAULT_ASSISTANT_NAME
+    _atomic_save(data)
+
 
 def _read_json(path: Path) -> dict:
     try:

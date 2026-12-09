@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 pytest.importorskip("PyQt6.QtWidgets", reason="UI toolkit / native Qt libs not installed")
 from PyQt6.QtWidgets import QApplication, QLabel, QPushButton
 
-from ui import PluginManagerOverlay
+from ui import PluginManagerOverlay, SetupOverlay
 
 
 @pytest.fixture
@@ -83,3 +83,34 @@ def test_toggling_does_not_hide_a_missing_dependency(app, monkeypatch):
     assert overlay._summary_label.text() == (
         "0 ready  ·  0 disabled  ·  1 need attention"
     )
+
+
+def test_setup_can_select_freellmapi_cloud_first_hybrid(app):
+    overlay = SetupOverlay()
+    overlay._provider_input.setCurrentIndex(
+        overlay._provider_input.findData("freellmapi")
+    )
+    overlay._key_input.setText("sk-test-key")
+    emitted = []
+    overlay.done_builtin.connect(lambda *args: emitted.append(args))
+
+    overlay._submit_builtin()
+
+    assert emitted == [(
+        overlay._sel_os, "gateway", "sk-test-key",
+        "http://127.0.0.1:31415/v1", "auto",
+    )]
+
+
+def test_setup_requires_freellmapi_for_hybrid_mode(app):
+    overlay = SetupOverlay()
+    overlay._provider_input.setCurrentIndex(
+        overlay._provider_input.findData("openai")
+    )
+    emitted = []
+    overlay.done_builtin.connect(lambda *args: emitted.append(args))
+
+    overlay._submit_builtin()
+
+    assert not emitted
+    assert "SELECT FREELLMAPI ABOVE" in overlay._key_label.text()

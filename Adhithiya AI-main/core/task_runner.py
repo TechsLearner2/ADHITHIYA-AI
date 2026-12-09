@@ -243,6 +243,12 @@ def run_task(goal: str, player=None, api_key: str | None = None, max_steps: int 
     goal = (goal or "").strip()
     if not goal:
         return "Give me a goal to work on."
+    if (
+        isinstance(max_steps, bool)
+        or not isinstance(max_steps, int)
+        or not 1 <= max_steps <= MAX_STEPS
+    ):
+        return f"Task step limit must be a whole number from 1 to {MAX_STEPS}."
     if api_key is None:
         try:
             from core.llm import get_api_key
@@ -270,34 +276,56 @@ def run_task(goal: str, player=None, api_key: str | None = None, max_steps: int 
         except Exception as e:  # noqa: BLE001
             return f"Task engine error on step {step}: {e}"
 
+        if not isinstance(resp, dict):
+            return f"Task engine returned an invalid response on step {step}."
         calls = resp.get("tool_calls") or []
         if not calls:
-            final = resp.get("text", "").strip()
+            final = str(resp.get("text") or "").strip()
             break
 
-        # Execute every tool call requested this step, then append results.
-        for tc in calls:
-            name = tc.get("name", "")
-            args = dict(tc.get("arguments") or {})
-            result = _dispatch(name, args, player)
+        normalized_calls = []
+        for index, tc in enumerate(calls):
+            if not isinstance(tc, dict):
+                continue
+            name = str(tc.get("name") or "")
+            raw_args = tc.get("arguments")
+            args = dict(raw_args) if isinstance(raw_args, dict) else {}
+            call_id = str(tc.get("id") or f"call_{step}_{index}")
+            normalized_calls.append((call_id, name, args))
+
+        if not normalized_calls:
+            final = str(resp.get("text") or "").strip()
+            break
+        messages.append({
+            "role": "assistant",
+            "content": resp.get("text") or None,
+            "tool_calls": [
+                {
+                    "id": call_id,
+                    "type": "function",
+                    "function": {
+                        "name": name,
+                        "arguments": json.dumps(args),
+                    },
+                }
+                for call_id, name, args in normalized_calls
+            ],
+        })
+
+        # Keep the assistant's tool-call declaration together, then provide one
+        # corresponding result for each call as required by chat APIs.
+        for call_id, name, args in normalized_calls:
+            result = str(_dispatch(name, args, player) or "")
             if player is not None and hasattr(player, "write_log"):
                 player.write_log(f"[Agent] step {step}: {name}")
             messages.append({
-                "role": "assistant",
-                "content": None,
-                "tool_calls": [{
-                    "id": tc.get("id", f"call_{step}_{name}"),
-                    "type": "function",
-                    "function": {"name": name, "arguments": json.dumps(args)},
-                }],
-            })
-            messages.append({
                 "role": "tool",
-                "tool_call_id": tc.get("id", f"call_{step}_{name}"),
+                "tool_call_id": call_id,
                 "content": result,
             })
             if name == "final_answer":
                 final = str(args.get("text", "")).strip() or result
+                break
 
         if final:
             break

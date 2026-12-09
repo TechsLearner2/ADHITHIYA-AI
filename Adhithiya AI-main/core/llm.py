@@ -62,11 +62,11 @@ Config (config/api_keys.json):
         builtin_port         — localhost port (default 18771)
         builtin_ctx_size     — context tokens (default 8192)
         builtin_gpu_layers   — GPU offload layers (Apple Silicon: 99; default 0)
-        builtin_hybrid       — auto-power routing: when a groq_api_key is
-                               saved, heavy turns go to Groq's free cloud brain
-                               and the local brain answers the rest (default:
-                               auto — long/complex prompts only). Set false for
-                               strictly-local/private, true for always-cloud.
+        builtin_hybrid       — hybrid routing policy: "auto" uses Groq for
+                                   long/complex prompts; "true" uses the selected
+                                   cloud brain first with local fallback; "false"
+                                   keeps all turns local.
+            builtin_hybrid_provider — gateway; FreeLLMAPI is the hybrid cloud brain.
 """
 
 from __future__ import annotations
@@ -76,7 +76,9 @@ import json
 import platform
 import re
 
-from memory.config_manager import load_api_keys
+from memory.config_manager import (
+    FREELLMAPI_BASE_URL, FREELLMAPI_MODEL, load_api_keys,
+)
 
 # Imported once here, on the main thread, so later calls from mic/worker/dashboard
 # threads never race on the package's submodule import locks (which previously
@@ -582,14 +584,14 @@ def _builtin_chat(messages: list[dict], tools: list[dict] | None = None,
     """
     from core import builtin_brain
 
-    # Auto-power: heavy turns go to the free cloud brain when a Groq key is
-    # saved; the local brain stays the fallback (and handles everything when
-    # the machine is offline or the user sets "builtin_hybrid": false).
+    # Cloud-first uses the selected online brain; local stays the fallback.
     if _hybrid_cloud_requested(messages):
         try:
-            out = _groq_turn(messages, tools, max_tokens, temp)
-            print("[LLM] Cloud brain answered (auto-power hybrid).")
-            return out
+            out = _hybrid_cloud_turn(messages, tools, max_tokens, temp)
+            if out.get("text") or out.get("tool_calls"):
+                print("[LLM] Cloud brain answered (hybrid mode).")
+                return out
+            print("[LLM] Cloud brain returned an empty answer — falling back locally.")
         except Exception as e:  # noqa: BLE001
             print(f"[LLM] Cloud brain unavailable ({e}) — falling back to "
                   "the local built-in brain.")
@@ -698,54 +700,80 @@ _CLOUD_MIN_LEN  = 60     # keywords only count on substantial prompts
 _CLOUD_AUTO_LEN = 140    # anything longer than this → cloud (hybrid auto)
 
 
+def _hybrid_cloud_provider() -> str | None:
+    """Use only the FreeLLMAPI gateway for cloud-first hybrid turns."""
+    data = _cfg()
+    selected = str(data.get("builtin_hybrid_provider") or "").strip().lower()
+    if selected and selected != "gateway":
+        return None
+    base_url = str(
+        data.get("gateway_base_url") or data.get("gateway_url") or ""
+    ).strip().rstrip("/")
+    key = str(data.get("gateway_api_key") or data.get("api_key") or "").strip()
+    if base_url != FREELLMAPI_BASE_URL.rstrip("/") or not key:
+        return None
+    return "gateway"
+
+
 def _hybrid_cloud_requested(messages: list[dict]) -> bool:
     """Should the builtin provider hand this turn to the cloud brain?
 
-    Requires provider == 'builtin' AND a saved groq_api_key. The
-    "builtin_hybrid" config flag sets the policy:
+    Requires provider == 'builtin' AND a FreeLLMAPI key and endpoint. The
+    FreeLLMAPI is the only hybrid cloud backend. The "builtin_hybrid" config
+    flag sets the policy:
       false/off   → never (fully local & private)
       true/on     → always (cloud first, local fallback)
       unset (auto) → only long turns, or substantial turns with a heavy
-                     keyword (summarize/explain/compare/write…)
+                     keyword (summarize/explain/compare/write…). Auto mode
+                     uses FreeLLMAPI only for long/complex prompts.
     """
     if provider() != "builtin":
         return False
-    key = str(_cfg().get("groq_api_key") or "").strip()
-    if not key:
+    cloud_provider = _hybrid_cloud_provider()
+    if cloud_provider is None:
         return False
     flag = str(_cfg().get("builtin_hybrid") or "").strip().lower()
     if flag in ("false", "0", "no", "off"):
         return False
+    if flag in ("true", "1", "yes", "on"):
+        return True
     text = ""
     for m in reversed(messages or []):
         c = m.get("content")
         if isinstance(c, str) and c.strip():
             text = c.strip()
             break
-    if flag in ("true", "1", "yes", "on"):
-        return True
     if len(text) >= _CLOUD_AUTO_LEN:
         return True
     low = text.lower()
     return len(text) >= _CLOUD_MIN_LEN and any(k in low for k in _CLOUD_KEYWORDS)
 
 
-def _groq_turn(messages: list[dict], tools: list[dict] | None = None,
-               max_tokens: int | None = None,
-               temp: float | None = None) -> dict:
-    """One chat turn against Groq's free models — the hybrid partner of the
-    builtin brain. Same shape as chat(). Raises on failure (the caller then
-    falls back to the local brain)."""
-    key = str(_cfg().get("groq_api_key") or "").strip()
+def _hybrid_cloud_turn(messages: list[dict], tools: list[dict] | None = None,
+                       max_tokens: int | None = None,
+                       temp: float | None = None) -> dict:
+    """Try FreeLLMAPI for a built-in hybrid turn."""
+    selected = _hybrid_cloud_provider()
+    if selected is None:
+        raise RuntimeError("Hybrid mode needs a FreeLLMAPI key and endpoint.")
+
+    data = _cfg()
+    key = str(data.get("gateway_api_key") or data.get("api_key") or "").strip()
     if not key:
-        raise RuntimeError("Hybrid mode has no Groq key saved.")
+        raise RuntimeError("Hybrid mode has no FreeLLMAPI key saved.")
     cls = _OpenAI
     if cls is None:
         from openai import OpenAI as cls
-    client = cls(api_key=key, base_url=GROQ_BASE_URL,
-                 max_retries=1, timeout=90.0)
+    client_kwargs = {
+        "api_key": key,
+        "base_url": FREELLMAPI_BASE_URL,
+        "max_retries": 1,
+        "timeout": 90.0,
+    }
+    client = cls(**client_kwargs)
+    model_ids = [FREELLMAPI_MODEL]
     last_err: Exception | None = None
-    for model_id in _groq_models():
+    for model_id in model_ids:
         for use_tools in ([True, False] if tools else [True]):
             kwargs: dict = {
                 "model": model_id,
@@ -762,22 +790,13 @@ def _groq_turn(messages: list[dict], tools: list[dict] | None = None,
             except Exception as e:  # noqa: BLE001
                 last_err = e
                 if _model_unavailable(e):
-                    print(f"[LLM] Cloud model {model_id!r} unavailable — next…")
+                    print(f"[LLM] Hybrid cloud model {model_id!r} unavailable — next…")
                     break
                 if use_tools and _tools_unsupported(e):
                     continue
                 raise
             return _completion_to_result(resp)
-    raise RuntimeError(last_err or RuntimeError("no cloud model available"))
-
-
-def _groq_models() -> list[str]:
-    """Ordered Groq chat candidates: preferred default first, then fallbacks."""
-    out = [GROQ_CHAT_MODEL]
-    for m in GROQ_CHAT_FALLBACKS:
-        if m not in out:
-            out.append(m)
-    return out
+    raise RuntimeError(last_err or RuntimeError("no hybrid cloud model available"))
 
 
 def chat(messages: list[dict], tools: list[dict] | None = None,

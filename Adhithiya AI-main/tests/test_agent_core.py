@@ -54,6 +54,63 @@ def test_loop_tool_then_final(monkeypatch):
     assert calls == ["web_search", "final_answer"]
 
 
+def test_multiple_tool_calls_share_one_assistant_message(monkeypatch):
+    import copy
+
+    calls = []
+    requests = []
+    monkeypatch.setattr(task_runner, "_declarations", lambda: [])
+    monkeypatch.setattr(
+        task_runner, "_dispatch",
+        lambda name, args, player: calls.append((name, args)) or f"{name}-result",
+    )
+    script = [
+        {
+            "text": "",
+            "tool_calls": [
+                _tool_call("web_search", {"query": "first"}, "call_a"),
+                _tool_call("list_dir", {"path": "workspace"}, "call_b"),
+            ],
+        },
+        _resp_with_text("Finished."),
+    ]
+
+    def fake_chat(messages, tools=None, max_tokens=None, temp=None):
+        requests.append(copy.deepcopy(messages))
+        return script.pop(0)
+
+    monkeypatch.setattr("core.llm.chat", fake_chat)
+
+    assert task_runner.run_task("two tools", api_key="k") == "Finished."
+    assert calls == [
+        ("web_search", {"query": "first"}),
+        ("list_dir", {"path": "workspace"}),
+    ]
+    history = requests[1]
+    assert history[-3]["role"] == "assistant"
+    assert [call["id"] for call in history[-3]["tool_calls"]] == ["call_a", "call_b"]
+    assert [message["tool_call_id"] for message in history[-2:]] == ["call_a", "call_b"]
+
+
+def test_final_answer_stops_remaining_tool_calls(monkeypatch):
+    calls = []
+    monkeypatch.setattr(task_runner, "_declarations", lambda: [])
+    monkeypatch.setattr(
+        task_runner, "_dispatch",
+        lambda name, args, player: calls.append(name) or args.get("text", ""),
+    )
+    _install_fake_chat(monkeypatch, [{
+        "text": "",
+        "tool_calls": [
+            _tool_call("final_answer", {"text": "Done."}, "final"),
+            _tool_call("web_search", {"query": "should not run"}, "later"),
+        ],
+    }])
+
+    assert task_runner.run_task("finish now", api_key="k") == "Done."
+    assert calls == ["final_answer"]
+
+
 def test_loop_text_only(monkeypatch):
     monkeypatch.setattr(task_runner, "_declarations", lambda: [])
     _install_fake_chat(monkeypatch, [_resp_with_text("All done here.")])
@@ -67,6 +124,12 @@ def test_loop_max_steps(monkeypatch):
     _install_fake_chat(monkeypatch, script)
     out = task_runner.run_task("g", api_key="k", max_steps=2)
     assert "Ran 2 steps" in out
+
+
+def test_loop_rejects_unbounded_step_limits():
+    assert "whole number" in task_runner.run_task(
+        "g", api_key="k", max_steps=task_runner.MAX_STEPS + 1
+    )
 
 
 def test_run_task_requires_key(monkeypatch):

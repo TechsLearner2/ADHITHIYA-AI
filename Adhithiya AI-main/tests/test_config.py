@@ -68,6 +68,60 @@ def test_save_gateway_config_preserves_existing_settings(monkeypatch, tmp_path):
     assert saved["assistant_name"] == "Ari"
 
 
+def test_save_builtin_hybrid_settings_rejects_other_cloud_providers(
+        monkeypatch, tmp_path):
+    config_file = tmp_path / "home" / "config" / "api_keys.json"
+    config_file.parent.mkdir(parents=True)
+    config_file.write_text(json.dumps({"assistant_name": "Ari", "theme": "cyan"}))
+    monkeypatch.setattr(cm, "CONFIG_FILE", config_file)
+    monkeypatch.setattr(cm, "get_base_dir", lambda: tmp_path / "repo")
+    monkeypatch.setattr(cm, "_PERMS_HARDENED", False)
+
+    with pytest.raises(ValueError, match="FreeLLMAPI only"):
+        cm.save_builtin_hybrid_settings(
+            "windows", "openai", "sk-test-key", assistant_name="Ari")
+    assert json.loads(config_file.read_text(encoding="utf-8")) == {
+        "assistant_name": "Ari", "theme": "cyan",
+    }
+
+
+def test_save_builtin_hybrid_settings_rejects_other_gateway_endpoints(
+        monkeypatch, tmp_path):
+    config_file = tmp_path / "home" / "config" / "api_keys.json"
+    config_file.parent.mkdir(parents=True)
+    config_file.write_text("{}", encoding="utf-8")
+    monkeypatch.setattr(cm, "CONFIG_FILE", config_file)
+    monkeypatch.setattr(cm, "get_base_dir", lambda: tmp_path / "repo")
+    monkeypatch.setattr(cm, "_PERMS_HARDENED", False)
+
+    with pytest.raises(ValueError, match="FreeLLMAPI endpoint only"):
+        cm.save_builtin_hybrid_settings(
+            "windows", "gateway", "gateway-key",
+            gateway_base_url="https://openrouter.ai/api/v1",
+            gateway_model="openrouter/auto")
+
+
+def test_save_builtin_hybrid_settings_selects_freellmapi(
+        monkeypatch, tmp_path):
+    config_file = tmp_path / "home" / "config" / "api_keys.json"
+    config_file.parent.mkdir(parents=True)
+    config_file.write_text("{}", encoding="utf-8")
+    monkeypatch.setattr(cm, "CONFIG_FILE", config_file)
+    monkeypatch.setattr(cm, "get_base_dir", lambda: tmp_path / "repo")
+    monkeypatch.setattr(cm, "_PERMS_HARDENED", False)
+
+    cm.save_builtin_hybrid_settings(
+        "windows", "gateway", "freellmapi-test-key",
+        gateway_base_url="http://127.0.0.1:31415/v1",
+        gateway_model="auto")
+
+    saved = json.loads(config_file.read_text(encoding="utf-8"))
+    assert saved["builtin_hybrid_provider"] == "gateway"
+    assert saved["gateway_api_key"] == "freellmapi-test-key"
+    assert saved["gateway_base_url"] == "http://127.0.0.1:31415/v1"
+    assert saved["gateway_model"] == "auto"
+
+
 def test_save_api_key_infers_provider_without_storing_default(monkeypatch, tmp_path):
     config_file = tmp_path / "home" / "config" / "api_keys.json"
     config_file.parent.mkdir(parents=True)

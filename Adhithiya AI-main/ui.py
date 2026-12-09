@@ -69,8 +69,6 @@ _LEFT_W  = 148
 _RIGHT_W = 340
 
 _OS = platform.system()  # "Windows" | "Linux"
-FREELLMAPI_BASE_URL = "http://127.0.0.1:31415/v1"
-FREELLMAPI_MODEL = "auto"
 
 
 class C:
@@ -1043,7 +1041,7 @@ class _CameraPreview(QWidget):
 class SetupOverlay(QWidget):
     done = pyqtSignal(str, str, str, str, str, bool)  # provider, key, URL, model, OS, auto
     done_local = pyqtSignal(str)    # Ollama local mode — no API key
-    done_builtin = pyqtSignal(str)  # built-in offline brain — no API key
+    done_builtin = pyqtSignal(str, str, str, str, str)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -1080,17 +1078,35 @@ class SetupOverlay(QWidget):
         sep.setStyleSheet(f"color: {C.BORDER};"); layout.addWidget(sep)
         layout.addSpacing(4)
 
+        from core.llm import (
+            DEFAULT_GATEWAY_BASE_URL, DEFAULT_GATEWAY_CHAT_MODEL,
+            FREELLMAPI_BASE_URL, FREELLMAPI_MODEL,
+        )
+        self._freellmapi_base_url = FREELLMAPI_BASE_URL
+        self._freellmapi_model = FREELLMAPI_MODEL
+
         config = _read_full_config()
         _prov = _active_provider()
+        if _prov == "builtin":
+            _prov = str(config.get("builtin_hybrid_provider") or "").strip().lower()
+            if not _prov:
+                configured_cloud = [
+                    name for name, field in (
+                        ("groq", "groq_api_key"),
+                        ("openai", "openai_api_key"),
+                        ("gateway", "gateway_api_key"),
+                    )
+                    if str(config.get(field) or "").strip()
+                ]
+                if len(configured_cloud) == 1:
+                    _prov = configured_cloud[0]
         configured_gateway_url = str(
             config.get("gateway_base_url") or config.get("gateway_url") or ""
         ).strip().rstrip("/")
-        if _prov == "gateway" and configured_gateway_url == FREELLMAPI_BASE_URL:
+        if _prov == "gateway" and configured_gateway_url == self._freellmapi_base_url:
             _prov = "freellmapi"
         if _prov not in {"groq", "openai", "gateway", "freellmapi"}:
             _prov = "auto"
-        from core.llm import DEFAULT_GATEWAY_BASE_URL, DEFAULT_GATEWAY_CHAT_MODEL
-
         layout.addWidget(_lbl("AI PROVIDER", 8, color=C.TEXT_DIM,
                                align=Qt.AlignmentFlag.AlignLeft))
         self._provider_input = QComboBox()
@@ -1215,15 +1231,16 @@ class SetupOverlay(QWidget):
         init_btn.clicked.connect(self._submit)
         layout.addWidget(init_btn)
 
-        builtin_btn = QPushButton("🧠  INSTALL BUILT-IN BRAIN — free, offline, no key")
+        builtin_btn = QPushButton("🧠  FREELLMAPI CLOUD-FIRST + OFFLINE FALLBACK")
         builtin_btn.setFont(QFont("Courier New", 9, QFont.Weight.Bold))
         builtin_btn.setFixedHeight(34)
         builtin_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         builtin_btn.setToolTip(
-            "Downloads an open-weight neural net onto this computer once\n"
-            "(auto-sized model: ~0.5–2 GB), then ADHITHIYA can think offline.\n"
-            "No account, subscription, or ongoing internet needed.\n"
-            "Apache-2.0 Qwen2.5 model + llama.cpp.")
+            "Uses FreeLLMAPI first, then the local brain if the service is "
+            "unavailable.\n"
+            "Select FREELLMAPI above and paste its key; cloud usage follows "
+            "your FreeLLMAPI account limits.\n"
+            "Without a saved FreeLLMAPI key it runs offline.")
         builtin_btn.setStyleSheet(f"""
             QPushButton {{
                 background: transparent; color: {C.PRI};
@@ -1235,8 +1252,7 @@ class SetupOverlay(QWidget):
         """)
         builtin_btn.clicked.connect(self._submit_builtin)
         layout.addWidget(builtin_btn)
-        layout.addWidget(_lbl("engine installs automatically · "
-                              "model auto-sized (≈0.5–2 GB); watch the log",
+        layout.addWidget(_lbl("cloud-first when configured · local model is the fallback",
                               7, color=C.TEXT_DIM))
 
         local_btn = QPushButton("💻  RUN FULLY LOCAL — no key needed")
@@ -1269,8 +1285,8 @@ class SetupOverlay(QWidget):
         self._key_input.setPlaceholderText(placeholder)
         show_gateway = provider in {"gateway", "freellmapi", "auto"}
         if provider == "freellmapi":
-            self._gateway_url_input.setText(FREELLMAPI_BASE_URL)
-            self._gateway_model_input.setText(FREELLMAPI_MODEL)
+            self._gateway_url_input.setText(self._freellmapi_base_url)
+            self._gateway_model_input.setText(self._freellmapi_model)
             self._gateway_url_label.setText("FREELLMAPI BASE URL")
             self._gateway_model_label.setText("FREELLMAPI ROUTING MODEL")
         else:
@@ -1286,7 +1302,15 @@ class SetupOverlay(QWidget):
         self.done_local.emit(self._sel_os)
 
     def _submit_builtin(self):
-        self.done_builtin.emit(self._sel_os)
+        selected = self._provider_input.currentData() or "auto"
+        if selected != "freellmapi":
+            self._key_label.setText(
+                "SELECT FREELLMAPI ABOVE — hybrid mode uses only this provider")
+            return
+        key = self._key_input.text().strip()
+        self.done_builtin.emit(
+            self._sel_os, "gateway", key,
+            self._freellmapi_base_url, self._freellmapi_model)
 
     def _sel(self, key: str):
         self._sel_os = key
@@ -4173,17 +4197,18 @@ class MainWindow(QMainWindow):
         self._assistant_name = _read_full_config().get("assistant_name", DEFAULT_ASSISTANT_NAME) or DEFAULT_ASSISTANT_NAME
         self._log.append_log(f"SYS: Initialised. OS={os_name.upper()}. {self._assistant_name} online.")
 
-    def _on_setup_builtin(self, os_name: str):
-        os.makedirs(CONFIG_DIR, exist_ok=True)
+    def _on_setup_builtin(self, os_name: str, cloud_provider: str,
+                          api_key: str, gateway_url: str,
+                          gateway_model: str):
         existing = _read_full_config()
-        API_FILE.write_text(
-            json.dumps({
-                **existing,
-                "provider": "builtin",
-                "os_system": os_name,
-                "assistant_name": existing.get("assistant_name", DEFAULT_ASSISTANT_NAME),
-            }, indent=4),
-            encoding="utf-8",
+        from memory.config_manager import save_builtin_hybrid_settings
+        save_builtin_hybrid_settings(
+            os_name,
+            cloud_provider,
+            api_key,
+            gateway_base_url=gateway_url,
+            gateway_model=gateway_model,
+            assistant_name=existing.get("assistant_name", DEFAULT_ASSISTANT_NAME),
         )
         self._ready = True
         if self._overlay:
@@ -4192,8 +4217,8 @@ class MainWindow(QMainWindow):
         self._apply_state("LISTENING")
         self._assistant_name = _read_full_config().get("assistant_name", DEFAULT_ASSISTANT_NAME) or DEFAULT_ASSISTANT_NAME
         self._log.append_log(
-            f"SYS: Initialised. OS={os_name.upper()}. Built-in brain mode — "
-            f"{self._assistant_name} online. The brain install/download "
+            f"SYS: Initialised. OS={os_name.upper()}. FreeLLMAPI cloud-first brain — "
+            f"{self._assistant_name} online with local fallback. Brain install/download "
             f"continues in the background (see log).")
 
     def _on_setup_local(self, os_name: str):

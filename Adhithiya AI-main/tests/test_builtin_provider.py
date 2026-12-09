@@ -102,19 +102,19 @@ def test_platform_asset_unknown_os_raises(monkeypatch):
         bb.platform_asset()
 
 
-def test_default_profile_is_balanced(monkeypatch):
-    # plenty of cores + RAM, no config → balanced
+def test_default_profile_uses_strong_model_on_high_memory_hardware(monkeypatch):
+    # High-memory machine → strongest local profile.
     monkeypatch.setattr(bb, "_logical_cores", lambda: 16)
     monkeypatch.setattr(bb, "_ram_gb", lambda: 64.0)
     monkeypatch.setattr(llm, "_cfg", lambda: {})
-    assert bb.profile_name() == "balanced"
-    assert bb.MODEL_PROFILES["balanced"]["url"].endswith(".gguf")
+    assert bb.profile_name() == "strong"
+    assert bb.MODEL_PROFILES["strong"]["url"].endswith(".gguf")
 
 
 def test_profile_auto_adapts_to_hardware(monkeypatch):
     # RAM is the hard ceiling; cores only pull down when RAM is also scarce.
     monkeypatch.setattr(llm, "_cfg", lambda: {})
-    # the user's real machine: dual-core 2015 Intel MacBook, 16 GB → balanced
+    # dual-core 16 GB machine → balanced to avoid a slow 7B model
     monkeypatch.setattr(bb, "_logical_cores", lambda: 2)
     monkeypatch.setattr(bb, "_ram_gb", lambda: 16.0)
     assert bb.profile_name() == "balanced"
@@ -125,10 +125,12 @@ def test_profile_auto_adapts_to_hardware(monkeypatch):
     monkeypatch.setattr(bb, "_ram_gb", lambda: 6.0)
     monkeypatch.setattr(bb, "_logical_cores", lambda: 8)
     assert bb.profile_name() == "tiny"
-    # 4-core / 16 GB → balanced
+    # 4-core / 16 GB → balanced; 8-core / 16 GB can handle the 7B model
     monkeypatch.setattr(bb, "_ram_gb", lambda: 16.0)
     monkeypatch.setattr(bb, "_logical_cores", lambda: 4)
     assert bb.profile_name() == "balanced"
+    monkeypatch.setattr(bb, "_logical_cores", lambda: 8)
+    assert bb.profile_name() == "strong"
 
 
 def test_max_tokens_configurable(monkeypatch):
@@ -369,14 +371,20 @@ def test_hybrid_never_off_builtin_provider(monkeypatch):
 
 
 def test_hybrid_auto_long_prompt(monkeypatch):
-    monkeypatch.setattr(llm, "_cfg", lambda: {"provider": "builtin",
-                                              "groq_api_key": "gsk-abc"})
+    monkeypatch.setattr(llm, "_cfg", lambda: {
+        "provider": "builtin",
+        "gateway_api_key": "freellmapi-key",
+        "gateway_base_url": llm.FREELLMAPI_BASE_URL,
+    })
     assert llm._hybrid_cloud_requested(_msgs("Please " + "explain in full " * 30))
 
 
 def test_hybrid_auto_keyword(monkeypatch):
-    monkeypatch.setattr(llm, "_cfg", lambda: {"provider": "builtin",
-                                              "groq_api_key": "gsk-abc"})
+    monkeypatch.setattr(llm, "_cfg", lambda: {
+        "provider": "builtin",
+        "gateway_api_key": "freellmapi-key",
+        "gateway_base_url": llm.FREELLMAPI_BASE_URL,
+    })
     assert llm._hybrid_cloud_requested(
         _msgs("Summarize the differences between these three approaches "
               "and recommend one."))
@@ -385,21 +393,101 @@ def test_hybrid_auto_keyword(monkeypatch):
 
 
 def test_hybrid_forced_off_and_on(monkeypatch):
-    base = {"provider": "builtin", "groq_api_key": "gsk-abc",
-            "builtin_hybrid": "false"}
+    base = {
+        "provider": "builtin",
+        "gateway_api_key": "freellmapi-key",
+        "gateway_base_url": llm.FREELLMAPI_BASE_URL,
+        "builtin_hybrid": "false",
+    }
     monkeypatch.setattr(llm, "_cfg", lambda: base)
     assert not llm._hybrid_cloud_requested(_msgs("x" * 500))
     monkeypatch.setattr(llm, "_cfg", lambda: {**base, "builtin_hybrid": "true"})
     assert llm._hybrid_cloud_requested(_msgs("hello"))
 
 
+def test_hybrid_cloud_first_ignores_non_freellmapi_provider(monkeypatch):
+    monkeypatch.setattr(llm, "_cfg", lambda: {
+        "provider": "builtin",
+        "builtin_hybrid": "true",
+        "builtin_hybrid_provider": "openai",
+        "openai_api_key": "test-key",
+    })
+
+    assert not llm._hybrid_cloud_requested(_msgs("hello"))
+
+
+def test_hybrid_does_not_use_groq_key(monkeypatch):
+    monkeypatch.setattr(llm, "_cfg", lambda: {
+        "provider": "builtin",
+        "builtin_hybrid": "true",
+        "groq_api_key": "gsk-test-key",
+    })
+
+    assert not llm._hybrid_cloud_requested(_msgs("hello"))
+
+
+def test_hybrid_cloud_turn_rejects_non_freellmapi_provider(monkeypatch):
+    monkeypatch.setattr(llm, "_cfg", lambda: {
+        "provider": "builtin",
+        "builtin_hybrid": "true",
+        "builtin_hybrid_provider": "openai",
+        "openai_api_key": "test-key",
+    })
+
+    with pytest.raises(RuntimeError, match="FreeLLMAPI key and endpoint"):
+        llm._hybrid_cloud_turn(_msgs("hello"))
+
+
+def test_hybrid_cloud_turn_uses_freellmapi_gateway(monkeypatch):
+    client_options = []
+    requests = []
+
+    class _Message:
+        content = "FreeLLMAPI answer"
+        tool_calls = []
+
+    response = type(
+        "Response", (), {"choices": [type("Choice", (), {"message": _Message()})()]}
+    )()
+
+    class _Completions:
+        def create(self, **kwargs):
+            requests.append(kwargs)
+            return response
+
+    class _Client:
+        def __init__(self, **kwargs):
+            client_options.append(kwargs)
+            self.chat = type("Chat", (), {"completions": _Completions()})()
+
+    monkeypatch.setattr(llm, "_cfg", lambda: {
+        "provider": "builtin",
+        "builtin_hybrid_provider": "gateway",
+        "gateway_api_key": "freellmapi-test-key",
+        "gateway_base_url": llm.FREELLMAPI_BASE_URL,
+        "gateway_model": llm.FREELLMAPI_MODEL,
+    })
+    monkeypatch.setattr(llm, "_OpenAI", _Client)
+
+    result = llm._hybrid_cloud_turn(_msgs("hello"))
+
+    assert result["text"] == "FreeLLMAPI answer"
+    assert client_options[0]["api_key"] == "freellmapi-test-key"
+    assert client_options[0]["base_url"] == llm.FREELLMAPI_BASE_URL
+    assert requests[0]["model"] == llm.FREELLMAPI_MODEL
+
+
 def test_hybrid_falls_back_to_local_on_cloud_failure(monkeypatch):
     """_builtin_chat tries the cloud first, then the local brain on failure."""
     calls = []
-    monkeypatch.setattr(llm, "_cfg", lambda: {"provider": "builtin",
-                                              "groq_api_key": "gsk-abc",
-                                              "builtin_hybrid": "true"})
-    monkeypatch.setattr(llm, "_groq_turn",
+    monkeypatch.setattr(llm, "_cfg", lambda: {
+        "provider": "builtin",
+        "builtin_hybrid_provider": "gateway",
+        "gateway_api_key": "freellmapi-key",
+        "gateway_base_url": llm.FREELLMAPI_BASE_URL,
+        "builtin_hybrid": "true",
+    })
+    monkeypatch.setattr(llm, "_hybrid_cloud_turn",
                         lambda *a, **k: (_ for _ in ()).throw(RuntimeError("offline")))
     monkeypatch.setattr(llm, "_hybrid_cloud_requested", lambda m: True)
     import types

@@ -185,16 +185,21 @@ def _ram_gb() -> float | None:
 def suggested_profile() -> str:
     """Auto-pick a model size for THIS machine when none is configured.
 
-    Leans toward power: RAM is the hard limit, CPU core count only pulls
-    things down when both cores AND RAM are scarce. 16 GB boxes get the
-    3B 'balanced' brain even if the CPU is modest (≈ 2 GB of RAM, still
-    conversational speed); only < 8 GB or genuinely weak combos drop to
-    tiny/fast. Override anytime with "builtin_profile" in config.
+    RAM is the hard limit; on machines with at least 16 GB and 8 cores (or
+    24 GB regardless of core count), prefer the 7B profile. Smaller machines
+    keep the faster 3B/1.5B options. Override anytime with "builtin_profile"
+    in config.
     """
     cores = _logical_cores()
     ram = _ram_gb()
     if ram is not None and ram < 8:
         return "tiny"
+    strong_hardware = (
+        ram is not None
+        and (ram >= 24 or (ram >= 16 and cores is not None and cores >= 8))
+    )
+    if strong_hardware:
+        return "strong"
     if cores is not None and cores <= 2 and (ram is None or ram < 16):
         return "fast"
     if cores is not None and cores <= 4 and (ram is None or ram < 12):
