@@ -1636,6 +1636,7 @@ class PluginManagerOverlay(QWidget):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(20, 16, 20, 16)
         lay.setSpacing(6)
+        self._plugins = plugins
 
         hdr = QLabel("🧩  PLUGIN MANAGER")
         hdr.setFont(QFont("Courier New", 12, QFont.Weight.Bold))
@@ -1645,14 +1646,11 @@ class PluginManagerOverlay(QWidget):
         sep.setStyleSheet(f"color: {C.BORDER}; margin: 2px 0;")
         lay.addWidget(sep)
 
-        ready = sum(p.get("status") == "ready" for p in plugins)
-        disabled = sum(p.get("status") == "disabled" for p in plugins)
-        attention = len(plugins) - ready - disabled
-        summary = QLabel(
-            f"{ready} ready  ·  {disabled} disabled  ·  {attention} need attention"
-        )
+        summary = QLabel()
         summary.setFont(QFont("Courier New", 8))
         summary.setStyleSheet(f"color: {C.TEXT_MED}; background: transparent;")
+        self._summary_label = summary
+        self._refresh_summary()
         lay.addWidget(summary)
 
         scroll = QScrollArea()
@@ -1741,7 +1739,10 @@ class PluginManagerOverlay(QWidget):
         else:
             btn.setCursor(Qt.CursorShape.PointingHandCursor)
             self._style_toggle(btn, p.get("enabled", False))
-            btn.clicked.connect(lambda _, name=p["name"], b=btn: self._toggle(name, b))
+            btn.clicked.connect(
+                lambda _, name=p["name"], b=btn, label=state:
+                    self._toggle(name, b, label)
+            )
         row.addWidget(btn)
         item.addLayout(row)
         if status in {"missing_dependency", "unsupported", "invalid"} and diagnostic:
@@ -1752,6 +1753,14 @@ class PluginManagerOverlay(QWidget):
             detail.setToolTip(diagnostic)
             item.addWidget(detail)
         return item
+
+    def _refresh_summary(self):
+        ready = sum(p.get("status") == "ready" for p in self._plugins)
+        disabled = sum(p.get("status") == "disabled" for p in self._plugins)
+        attention = len(self._plugins) - ready - disabled
+        self._summary_label.setText(
+            f"{ready} ready  ·  {disabled} disabled  ·  {attention} need attention"
+        )
 
     def _style_toggle(self, btn: QPushButton, enabled: bool):
         if enabled:
@@ -1773,11 +1782,33 @@ class PluginManagerOverlay(QWidget):
                 QPushButton:hover {{ color: {C.TEXT}; border-color: {C.BORDER_B}; }}
             """)
 
-    def _toggle(self, name: str, btn: QPushButton):
+    def _toggle(self, name: str, btn: QPushButton, status_label: QLabel | None = None):
         from memory.config_manager import get_plugin_enabled, save_plugin_enabled
         new_val = not get_plugin_enabled(name)
         save_plugin_enabled(name, new_val)
         self._style_toggle(btn, new_val)
+        current_status = None
+        for plugin in self._plugins:
+            if plugin.get("name") == name:
+                plugin["enabled"] = new_val
+                if plugin.get("status") in {"ready", "disabled"}:
+                    plugin["status"] = "ready" if new_val else "disabled"
+                current_status = plugin.get("status")
+                break
+        if status_label is not None:
+            status_text = {
+                "ready": "READY",
+                "disabled": "DISABLED",
+                "missing_dependency": "MISSING DEPENDENCY",
+                "unsupported": "UNSUPPORTED",
+                "invalid": "INVALID",
+            }.get(current_status, str(current_status or "").replace("_", " ").upper())
+            status_label.setText(status_text)
+            status_label.setStyleSheet(
+                f"color: {C.GREEN if current_status == 'ready' else C.MUTED_C}; "
+                "background: transparent;"
+            )
+        self._refresh_summary()
 
 
 class ClipboardPanel(QWidget):
