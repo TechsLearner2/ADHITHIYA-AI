@@ -465,7 +465,7 @@ def test_hybrid_cloud_turn_uses_freellmapi_gateway(monkeypatch):
         "builtin_hybrid_provider": "gateway",
         "gateway_api_key": "freellmapi-test-key",
         "gateway_base_url": llm.FREELLMAPI_BASE_URL,
-        "gateway_model": llm.FREELLMAPI_MODEL,
+        "gateway_model": "freellmapi/high-quality",
     })
     monkeypatch.setattr(llm, "_OpenAI", _Client)
 
@@ -474,7 +474,7 @@ def test_hybrid_cloud_turn_uses_freellmapi_gateway(monkeypatch):
     assert result["text"] == "FreeLLMAPI answer"
     assert client_options[0]["api_key"] == "freellmapi-test-key"
     assert client_options[0]["base_url"] == llm.FREELLMAPI_BASE_URL
-    assert requests[0]["model"] == llm.FREELLMAPI_MODEL
+    assert requests[0]["model"] == "freellmapi/high-quality"
 
 
 def test_hybrid_falls_back_to_local_on_cloud_failure(monkeypatch):

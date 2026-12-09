@@ -771,7 +771,10 @@ def _hybrid_cloud_turn(messages: list[dict], tools: list[dict] | None = None,
         "timeout": 90.0,
     }
     client = cls(**client_kwargs)
-    model_ids = [FREELLMAPI_MODEL]
+    model_id = str(data.get("gateway_model") or "").strip() or FREELLMAPI_MODEL
+    if len(model_id) > 128:
+        raise RuntimeError("The configured FreeLLMAPI model ID is too long.")
+    model_ids = [model_id]
     last_err: Exception | None = None
     for model_id in model_ids:
         for use_tools in ([True, False] if tools else [True]):

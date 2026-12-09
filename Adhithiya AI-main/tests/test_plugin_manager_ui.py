@@ -91,6 +91,7 @@ def test_setup_can_select_freellmapi_cloud_first_hybrid(app):
         overlay._provider_input.findData("freellmapi")
     )
     overlay._key_input.setText("sk-test-key")
+    overlay._gateway_model_input.setText("freellmapi/high-quality")
     emitted = []
     overlay.done_builtin.connect(lambda *args: emitted.append(args))
 
@@ -98,7 +99,7 @@ def test_setup_can_select_freellmapi_cloud_first_hybrid(app):
 
     assert emitted == [(
         overlay._sel_os, "gateway", "sk-test-key",
-        "http://127.0.0.1:31415/v1", "auto",
+        "http://127.0.0.1:31415/v1", "freellmapi/high-quality",
     )]
 
 

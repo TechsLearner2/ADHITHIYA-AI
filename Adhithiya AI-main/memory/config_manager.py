@@ -164,6 +164,9 @@ def save_builtin_hybrid_settings(
     selected = str(cloud_provider or "").strip().lower()
     key = str(api_key or "").strip()
     base_url = str(gateway_base_url or "").strip()
+    model_id = str(gateway_model or "").strip() or FREELLMAPI_MODEL
+    if len(model_id) > 128:
+        raise ValueError("FreeLLMAPI model ID must be 128 characters or fewer.")
 
     if selected == "freellmapi":
         selected = "gateway"
@@ -178,7 +181,7 @@ def save_builtin_hybrid_settings(
         raise ValueError("Hybrid setup supports the FreeLLMAPI endpoint only.")
     if selected:
         data["gateway_base_url"] = FREELLMAPI_BASE_URL
-        data["gateway_model"] = FREELLMAPI_MODEL
+        data["gateway_model"] = model_id
         if key:
             data["gateway_api_key"] = key
     else:
@@ -193,7 +196,7 @@ def save_builtin_hybrid_settings(
             if generic_key:
                 data["gateway_api_key"] = generic_key
                 data["gateway_base_url"] = FREELLMAPI_BASE_URL
-                data["gateway_model"] = FREELLMAPI_MODEL
+                data["gateway_model"] = model_id
                 selected = "gateway"
 
     data["provider"] = "builtin"

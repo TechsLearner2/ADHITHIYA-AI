@@ -1308,9 +1308,10 @@ class SetupOverlay(QWidget):
                 "SELECT FREELLMAPI ABOVE — hybrid mode uses only this provider")
             return
         key = self._key_input.text().strip()
+        gateway_model = self._gateway_model_input.text().strip() or self._freellmapi_model
         self.done_builtin.emit(
             self._sel_os, "gateway", key,
-            self._freellmapi_base_url, self._freellmapi_model)
+            self._freellmapi_base_url, gateway_model)
 
     def _sel(self, key: str):
         self._sel_os = key

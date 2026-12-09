@@ -113,13 +113,13 @@ def test_save_builtin_hybrid_settings_selects_freellmapi(
     cm.save_builtin_hybrid_settings(
         "windows", "gateway", "freellmapi-test-key",
         gateway_base_url="http://127.0.0.1:31415/v1",
-        gateway_model="auto")
+        gateway_model="freellmapi/high-quality")
 
     saved = json.loads(config_file.read_text(encoding="utf-8"))
     assert saved["builtin_hybrid_provider"] == "gateway"
     assert saved["gateway_api_key"] == "freellmapi-test-key"
     assert saved["gateway_base_url"] == "http://127.0.0.1:31415/v1"
-    assert saved["gateway_model"] == "auto"
+    assert saved["gateway_model"] == "freellmapi/high-quality"
 
 
 def test_save_api_key_infers_provider_without_storing_default(monkeypatch, tmp_path):
