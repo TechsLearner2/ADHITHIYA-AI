@@ -305,3 +305,29 @@ No page errors in story, endless or rush, and none across an 11-second boss
 fight. Players on weak hardware can turn the whole layer off from the pause menu
 (CINEMATIC FX: OFF, persisted to `localStorage`), and the quality governor
 drops it automatically at `qtier >= 2`.
+
+---
+
+## v10.0 Astratattva — bugs found while building the codex and the two mechanics
+
+The codex, pratyastra and upasamhara were written against the source video's
+sources (Nitiprakasika, Dhanurveda, Ahirbudhnya Samhita, Ramayana, Mahabharata).
+Several of these were silent by construction: the frame loop's own
+`catch(err){console.error(err)}` swallowed them, so `pageerror` never fired and
+only the console showed anything. That handler now logs `err.stack` too, so a
+future regression cannot hide the same way.
+
+| # | Bug | Cause | Fix |
+|---|-----|-------|-----|
+| 38 | `ReferenceError: a is not defined`, every frame, only with weapons drawn | an inserted line was written without a leading newline, so `...must be withdrawn first` fused with the following `let a=astras[astraIndex]`. `a` became a global assignment under sloppy-mode evals and was undefined on the next frame. | split the line; verified by reading the byte offset the console reported (2889:154 was the swallowed stack, the real throw was `fire()` at 1815) |
+| 39 | Boss ward could never be broken | `damageAsura()` returns early for anything not in `asuras`; blast/water paths pass `boss` into it, so the boss was silently dropped before reaching its ward check. | pass the boss through to `damageBoss()`, and settle the pratyastra on release as well as on contact |
+| 40 | Warlord was damageable before its ward rose | the ward waited 1.4 s and only while within 520 px, so a player could bank a sliver of damage first. | the ward is instant and latches once raised |
+| 41 | Surrender timer never completed | `surrenderTick` accumulated a hardcoded `.016` per call instead of the real frame delta. | take `dt` as a parameter |
+| 42 | Codex blocked every click on the start menu | `#vidya` was missing from the `display:none` rule that hides the other overlays. | added to `#upgrade,#end,#codex,#vidya` |
+| 43 | Every codex card's "open" click threw | the handler was inlined as `onclick="vidyaSel=JSON.stringify(n)..."`, which quotes badly inside an attribute. | data attribute + delegated handler |
+| 44 | `highlightWeapon()` threw on the menu | it read `astras` before a run had built the arsenal. | guarded |
+
+**Verified:** 0 errors in story, endless and rush. Pratyastra tested end to end —
+Tataka's Nagapasha blocks all damage at 100%, Agneyastra breaks it, damage then
+flows to 13%. Sharanagati tested against a Narayanastra warlord: standing still
+with the weapon stowed sets `broken` and fires the pacify toast.
