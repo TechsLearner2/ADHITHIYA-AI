@@ -1,25 +1,18 @@
-"""Read-only battery, uptime, Wi-Fi, and system information for macOS/Windows."""
+"""Read-only battery, uptime, Wi-Fi, and system information for Windows."""
 
 import platform
 import re
 import time
 
 from . import _windows as windows
-from ._macos import (
-    MacOSPluginError,
-    failure,
-    finish,
-    run_command,
-    supported,
-    text_value,
-)
+from ._common import finish, text_value
 
 PLUGIN = {
-    "platforms": ["Darwin", "Windows"],
-    "name": "mac_system",
+    "platforms": ["Windows"],
+    "name": "windows_system",
     "description": (
         "Read system status without changing anything: battery, uptime, Wi-Fi "
-        "network, or general system information on macOS or Windows."
+        "network, or general Windows system information."
     ),
     "parameters": {
         "type": "OBJECT",
@@ -32,13 +25,6 @@ PLUGIN = {
         "required": [],
     },
 }
-
-
-def _battery() -> str:
-    output = run_command(["/usr/bin/pmset", "-g", "batt"])
-    match = re.search(r"(\d+)%", output)
-    state = "charging" if "charging" in output.lower() else "not charging"
-    return f"Battery is {match.group(1) + '%' if match else 'unknown'}, {state}."
 
 
 def _windows_battery() -> str:
@@ -105,38 +91,19 @@ def _windows_info() -> str:
 def run(parameters: dict, player=None, session_memory=None) -> str:
     parameters = parameters if isinstance(parameters, dict) else {}
     action = text_value(parameters, "action", "info").lower()
-    if windows.is_windows():
-        try:
-            if action == "battery":
-                result = _windows_battery()
-            elif action == "uptime":
-                result = _windows_uptime()
-            elif action in {"wifi", "wi-fi"}:
-                result = _windows_wifi()
-            elif action in {"info", "system", "status"}:
-                result = _windows_info()
-            else:
-                return finish(player, "Use system action battery, uptime, wifi, or info.")
-            return finish(player, result)
-        except windows.WindowsPluginError as exc:
-            return finish(player, f"mac_system failed: {exc}")
-    if not supported():
-        return finish(player, "mac_system is supported on macOS and Windows only.")
+    if not windows.is_windows():
+        return finish(player, "Windows system information is available on Windows only.")
     try:
         if action == "battery":
-            result = _battery()
+            result = _windows_battery()
         elif action == "uptime":
-            result = run_command(["/usr/bin/uptime"]) or "Uptime unavailable."
+            result = _windows_uptime()
         elif action in {"wifi", "wi-fi"}:
-            result = run_command(["/usr/sbin/networksetup", "-getairportnetwork", "en0"])
-            result = result or "Wi-Fi status unavailable."
+            result = _windows_wifi()
         elif action in {"info", "system", "status"}:
-            product = run_command(["/usr/bin/sw_vers", "-productName"])
-            version = run_command(["/usr/bin/sw_vers", "-productVersion"])
-            computer = run_command(["/usr/sbin/scutil", "--get", "ComputerName"])
-            result = f"{computer}, {product} {version}."
+            result = _windows_info()
         else:
             return finish(player, "Use system action battery, uptime, wifi, or info.")
         return finish(player, result)
-    except MacOSPluginError as exc:
-        return failure(player, "mac_system", exc)
+    except windows.WindowsPluginError as exc:
+        return finish(player, f"windows_system failed: {exc}")

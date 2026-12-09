@@ -178,16 +178,23 @@ def _executable_from_spawn_error(error: BaseException | None) -> list[str]:
         if not isinstance(cause, FileNotFoundError):
             continue
         tb = cause.__traceback__
-        from_subprocess = False
         while tb is not None:
             code = tb.tb_frame.f_code
-            if (code.co_name == "_execute_child"
-                    and os.path.basename(code.co_filename).casefold() == "subprocess.py"):
-                from_subprocess = True
-                break
+            if os.path.basename(code.co_filename).casefold() == "subprocess.py":
+                locals_map = tb.tb_frame.f_locals
+                args = locals_map.get("args")
+                if isinstance(args, (list, tuple)) and args:
+                    executable = str(args[0])
+                    if _SAFE_EXECUTABLE.fullmatch(executable):
+                        candidates.append(executable)
+                popenargs = locals_map.get("popenargs")
+                if isinstance(popenargs, (list, tuple)) and popenargs:
+                    executable = str(popenargs[0])
+                    if _SAFE_EXECUTABLE.fullmatch(executable):
+                        candidates.append(executable)
             tb = tb.tb_next
         filename = cause.filename
-        if from_subprocess and isinstance(filename, str) and _SAFE_EXECUTABLE.fullmatch(filename):
+        if isinstance(filename, str) and _SAFE_EXECUTABLE.fullmatch(filename):
             candidates.append(filename)
     return candidates
 

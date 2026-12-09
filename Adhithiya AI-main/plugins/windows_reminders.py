@@ -1,26 +1,20 @@
-"""Reminder integration through macOS Reminders or classic Outlook Tasks."""
+"""Reminder integration through classic Outlook Tasks on Windows."""
 
 from datetime import datetime
 
 from . import _windows as windows
-from ._macos import (
-    MacOSPluginError,
+from ._common import (
     confirmed,
-    failure,
     finish,
-    quote_applescript,
-    run_osascript,
-    supported,
     text_value,
 )
 
 PLUGIN = {
-    "platforms": ["Darwin", "Windows"],
-    "name": "mac_reminders",
+    "platforms": ["Windows"],
+    "name": "windows_reminders",
     "description": (
-        "List incomplete reminders or create a reminder in macOS Reminders or "
-        "classic Outlook Tasks on Windows. Creating requires confirmed=true. "
-        "Windows requires classic Outlook and pywin32."
+        "List incomplete reminders or create a task in classic Outlook on Windows. "
+        "Creating requires confirmed=true; requires classic Outlook and pywin32."
     ),
     "parameters": {
         "type": "OBJECT",
@@ -34,14 +28,6 @@ PLUGIN = {
         "required": [],
     },
 }
-
-
-def _due_literal(value: str) -> str:
-    try:
-        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
-    except ValueError as exc:
-        raise MacOSPluginError("Use a due date like 2026-09-01T17:00:00.") from exc
-    return f'date {quote_applescript(parsed.strftime("%A, %B %d, %Y at %I:%M:%S %p"))}'
 
 
 def _outlook_due(value: str) -> datetime:
@@ -120,46 +106,7 @@ def _run_outlook(parameters: dict, action: str) -> str:
 def run(parameters: dict, player=None, session_memory=None) -> str:
     parameters = parameters if isinstance(parameters, dict) else {}
     action = text_value(parameters, "action", "list").lower()
-    if windows.is_windows():
-        try:
-            return finish(player, _run_outlook(parameters, action))
-        except windows.WindowsPluginError as exc:
-            return finish(player, f"mac_reminders failed: {exc}")
-    if not supported():
-        return finish(player, "mac_reminders is supported on macOS and Windows only.")
-    list_name = text_value(parameters, "list", "Reminders")
     try:
-        if action in {"create", "add"}:
-            title = text_value(parameters, "title")
-            if not title:
-                return finish(player, "Please provide reminder text.")
-            if not confirmed(parameters):
-                return finish(player, "Please confirm before creating that reminder.")
-            due = text_value(parameters, "due")
-            due_property = f", due date:{_due_literal(due)}" if due else ""
-            script = (
-                "tell application \"Reminders\"\n"
-                f"set targetList to list {quote_applescript(list_name)}\n"
-                f"make new reminder at end of reminders of targetList with properties "
-                f"{{name:{quote_applescript(title)}{due_property}}}\n"
-                f"return {quote_applescript(title)}\nend tell"
-            )
-            result = run_osascript(script) or title
-            return finish(player, f"Created reminder: {result}.")
-        if action != "list":
-            return finish(player, "Use reminders action list or create.")
-        script = (
-            "tell application \"Reminders\"\n"
-            f"set targetList to list {quote_applescript(list_name)}\n"
-            "set rows to {}\n"
-            "repeat with aReminder in (every reminder of targetList whose completed is false)\n"
-            "if (count of rows) is less than 10 then set end of rows to (name of aReminder)\n"
-            "if (count of rows) is 10 then exit repeat\n"
-            "end repeat\n"
-            "if (count of rows) is 0 then return \"No incomplete reminders.\"\n"
-            "set AppleScript's text item delimiters to linefeed\n"
-            "return rows as text\nend tell"
-        )
-        return finish(player, run_osascript(script) or "No incomplete reminders.")
-    except MacOSPluginError as exc:
-        return failure(player, "mac_reminders", exc)
+        return finish(player, _run_outlook(parameters, action))
+    except windows.WindowsPluginError as exc:
+        return finish(player, f"windows_reminders failed: {exc}")

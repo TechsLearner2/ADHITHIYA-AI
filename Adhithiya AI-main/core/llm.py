@@ -17,7 +17,7 @@ the provider. No cloud provider is silently selected when there is no key.
 
     provider = "local" (free forever, private, offline — runs on your computer)
         chat  → Ollama (default qwen3:8b; change via "local_model")
-        TTS   → the operating system's built-in voice
+        TTS   → Windows' built-in SAPI voice
         STT   → local faster-whisper if installed, else your free Groq key
         image → not available offline (needs the paid OpenAI provider)
 
@@ -26,7 +26,7 @@ the provider. No cloud provider is silently selected when there is no key.
                 llama-server + a small open-weight GGUF (Qwen2.5, Apache-2.0),
                 downloaded ONCE (~2 GB) into ~/.adhithiya/brain/ and then
                 runs forever offline. Zero keys, zero accounts, zero cost.
-        TTS   → the operating system's built-in voice
+        TTS   → Windows' built-in SAPI voice
         STT   → local faster-whisper if installed, else your free Groq key
         image → not available offline (needs the paid OpenAI provider)
 
@@ -45,7 +45,6 @@ Config (config/api_keys.json):
     gateway_chat_fallbacks — optional comma-separated fallback model IDs
     chat_model       — optional override (per-provider default otherwise)
     stt_model        — optional override
-    say_voice        — macOS `say` voice used as the Groq speech fallback (e.g. "Samantha")
     groq_tts_voice   — Groq Orpheus voice (e.g. "troy", "autumn", "hannah"); default "troy"
     tts_voice        — OpenAI speaking voice (provider=openai), default "alloy"
     image_model      — OpenAI image model (default "gpt-image-1")
@@ -53,7 +52,7 @@ Config (config/api_keys.json):
     local_keep_alive — how long Ollama keeps the model in RAM after pre-warm
                        (default "30m"; e.g. "2h") — beats the 5-minute eviction
     local_no_think   — true → append Qwen3's /no_think switch: no internal
-                       monologue, several× faster replies on CPU-only Macs
+                       monologue, several× faster replies on CPU-only systems
 
     Built-in brain (provider="builtin") — see core/builtin_brain.py for the
     full installer/lifecycle; config keys:
@@ -997,8 +996,7 @@ def _transcribe_local(wav_bytes: bytes) -> str:
     raise RuntimeError(
         "No speech-to-text available. Add your free Groq key to "
         "config/api_keys.json as groq_api_key, or install faster-whisper "
-        "in the app's Python environment. On macOS 12, use Python 3.12 "
-        "because newer onnxruntime builds may not support that OS."
+        "in the app's Python environment."
     )
 
 
@@ -1043,25 +1041,36 @@ def tts_wav(text: str) -> bytes:
                 else:
                     print(f"[TTS] Orpheus failed ({e}); falling back to the system voice.")
         return _say_tts(text)
-    client = _client()
     try:
-        resp = client.audio.speech.create(
-            model=tts_model(),
-            voice=tts_voice(),
-            input=text,
-            response_format="wav",
-        )
+        client = _client()
+        try:
+            resp = client.audio.speech.create(
+                model=tts_model(),
+                voice=tts_voice(),
+                input=text,
+                response_format="wav",
+            )
+        except Exception:
+            resp = client.audio.speech.create(
+                model=TTS_FALLBACK,
+                voice=tts_voice(),
+                input=text,
+                response_format="wav",
+            )
+        data = getattr(resp, "content", None)
+        if data is None:
+            data = resp.read()
+        return bytes(data)
     except Exception:
-        resp = client.audio.speech.create(
-            model=TTS_FALLBACK,
-            voice=tts_voice(),
-            input=text,
-            response_format="wav",
-        )
-    data = getattr(resp, "content", None)
-    if data is None:
-        data = resp.read()
-    return bytes(data)
+        if platform.system() != "Windows":
+            raise
+        print("[TTS] Cloud speech unavailable; falling back to the system voice.")
+        try:
+            return _say_tts(text)
+        except Exception as system_error:
+            raise RuntimeError(
+                "Cloud speech and the native system voice both failed."
+            ) from system_error
 
 
 def _chunk_text(text: str, limit: int = 200) -> list[str]:
@@ -1164,12 +1173,10 @@ def _groq_vision(prompt: str, image_bytes: bytes, mime: str = "image/png") -> st
 
 
 def _say_tts(text: str) -> bytes:
-    """Use the native system speech engine and return its output as WAV bytes."""
+    """Use Windows SAPI and return its output as WAV bytes."""
     if platform.system() == "Windows":
         return _windows_sapi_tts(text)
-    if platform.system() == "Darwin":
-        return _mac_say_tts(text)
-    raise RuntimeError("Native offline speech is supported on Windows and macOS.")
+    raise RuntimeError("Native offline speech is supported on Windows.")
 
 
 def _windows_sapi_tts(text: str) -> bytes:
@@ -1215,46 +1222,6 @@ def _windows_sapi_tts(text: str) -> bytes:
         if not wav_path.is_file() or wav_path.stat().st_size <= 44:
             raise RuntimeError("Windows system speech did not produce a WAV file.")
         return wav_path.read_bytes()
-
-
-def _mac_say_tts(text: str) -> bytes:
-    """macOS built-in `say` voice → WAV bytes (free, offline)."""
-    import os
-    import subprocess
-    import tempfile
-
-    voice = model("say_voice")
-    with tempfile.TemporaryDirectory() as d:
-        wav = os.path.join(d, "out.wav")
-        aiff = os.path.join(d, "out.aiff")
-
-        # Preferred: straight to WAV (macOS honours --file-format/--data-format).
-        cmd = ["say", "-o", wav, "--file-format=WAVE", "--data-format=LEI16@24000"]
-        if voice:
-            cmd = ["say", "-v", voice, "-o", wav, "--file-format=WAVE", "--data-format=LEI16@24000"]
-        cmd.append(text)
-        try:
-            subprocess.run(cmd, check=True, capture_output=True, timeout=60)
-            if os.path.getsize(wav) > 44:
-                with open(wav, "rb") as f:
-                    return f.read()
-        except Exception:
-            pass
-
-        # Fallback: write AIFF, then convert with afconvert.
-        try:
-            subprocess.run(["say", "-o", aiff, text], check=True, capture_output=True, timeout=60)
-            subprocess.run(
-                ["afconvert", "-f", "WAVE", "-d", "LEI16@24000", aiff, wav],
-                check=True, capture_output=True, timeout=60,
-            )
-            if os.path.getsize(wav) > 44:
-                with open(wav, "rb") as f:
-                    return f.read()
-        except Exception:
-            pass
-
-    raise RuntimeError("macOS 'say' text-to-speech failed.")
 
 
 # ── image generation ──────────────────────────────────────────────────────────

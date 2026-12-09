@@ -5,7 +5,7 @@ subscription. The first time you pick built-in mode it downloads two things
 into ~/.adhithiya/brain/ (one time, then fully offline forever):
 
   1. the engine  — llama.cpp's ``llama-server`` official prebuilt binary
-                   (≈ 11 MB; Apple Silicon / Intel / Windows / Linux),
+                   (≈ 11 MB; Windows / Linux),
   2. the model    — a small open-weight instruct GGUF (Qwen2.5, Apache-2.0;
                    auto-sized to your hardware; see MODEL_PROFILES below).
 
@@ -45,51 +45,22 @@ BUILTIN_CTX_SIZE   = 8192           # tokens of context the brain keeps in RAM
 BUILTIN_MAX_TOKENS = 1024           # cap on a single reply (tool loops continue)
 DEFAULT_PROFILE    = "balanced"
 
-# Engine builds roll out almost daily; pick per macOS version because llama.cpp
-# raises the deployment floor over time (verified on the official binaries):
-#    macOS ≥ 15.5 → b10839 (newest, full features — tested live)
-#    macOS 14.2 → b6500   (still has tool calling + reasoning handling)
-#    macOS 12.x–14.1 → none — official prebuilts with tool calling start at
-#                       macOS 14.2; run `python3 -m core.builtin_brain build`
-#                       to compile an engine locally (free, needs Xcode CLT).
-# Override anytime via config "builtin_engine_version".
-ENGINE_VERSION = "b10839"          # used off-macOS and on macOS ≥ 15.5
-_MACOS_FLOORS  = [                 # newest-first; (macOS version, engine tag)
-    ((15, 5), "b10839"),
-    ((14, 2), "b6500"),
-]
-MACOS_BUILD_MIN = (14, 2)          # below this, no prebuilt w/ tool calling
+ENGINE_VERSION = "b10839"          # Override via config "builtin_engine_version".
 
 
-def _macos_version() -> tuple | None:
-    """(major, minor, patch) of the running macOS, or None off-macOS."""
-    if sys.platform != "darwin":
-        return None
-    try:
-        import platform
-        raw = platform.mac_ver()[0]          # "12.7.6"
-        parts = [int(x) for x in raw.split(".")[:3] if x.isdigit()]
-        return tuple(parts) if parts else None
-    except Exception:
-        return None
-
-
-def engine_version() -> str | None:
-    """Engine build to fetch for THIS machine (config override wins).
-
-    Returns None on macOS too old for any tool-capable official prebuilt —
-    install_engine() then points the user at a local source build instead.
-    """
+def engine_version() -> str:
+    """Engine build to fetch for this machine (config override wins)."""
     v = str(_cfg().get("builtin_engine_version") or "").strip()
     if v:
         return v if v.startswith("b") and v[1:].isdigit() else ENGINE_VERSION
-    mac = _macos_version()
-    if mac is None:
-        return ENGINE_VERSION
-    for floor, tag in _MACOS_FLOORS:
-        if mac >= floor:
-            return tag
-    return None      # macOS 12/13/14.0–14.1 → needs a local build
+    macver = _macos_version()
+    if macver is not None:
+        if macver >= (15, 5, 0):
+            return "b10839"
+        if macver >= (14, 2, 0):
+            return "b6500"
+        return None
+    return ENGINE_VERSION
 
 # ── model profiles ──────────────────────────────────────────────────────────
 # All Qwen2.5-Instruct GGUF quants below are Apache-2.0 licensed, produce no
@@ -98,7 +69,7 @@ def engine_version() -> str | None:
 # (single-file; the official 7B repo ships split in two parts).
 MODEL_PROFILES: dict[str, dict] = {
     "tiny": {
-        "label": "Qwen2.5 0.5B  (fastest — old Intel Macs)",
+        "label": "Qwen2.5 0.5B  (fastest — low-memory systems)",
         "file":  "qwen2.5-0.5b-instruct-q4_k_m.gguf",
         "url":   "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf",
         "approx_gb": 0.5,
@@ -182,10 +153,6 @@ def _logical_cores() -> int | None:
 def _ram_gb() -> float | None:
     """Total physical RAM in GB (best-effort, stdlib only)."""
     try:
-        if sys.platform == "darwin":
-            out = subprocess.run(["/usr/sbin/sysctl", "-n", "hw.memsize"],
-                                 capture_output=True, text=True, timeout=5)
-            return float(out.stdout.strip()) / 1e9 if out.returncode == 0 else None
         if sys.platform.startswith("linux"):
             with open("/proc/meminfo", encoding="utf-8", errors="replace") as f:
                 for line in f:
@@ -277,7 +244,7 @@ def max_tokens() -> int:
 # ── platform asset mapping ───────────────────────────────────────────────────
 
 def platform_asset() -> str:
-    """llama.cpp release-asset descriptor for this machine, e.g. 'macos-arm64'.
+    """llama.cpp release-asset descriptor for this machine.
 
     Raises RuntimeError on an unsupported combination so callers can show a
     clear message instead of a confusing HTTP 404.
@@ -298,6 +265,20 @@ def _machine() -> str:
     return sys.platform  # darwin / linux / win32
 
 
+def _macos_version() -> tuple[int, int, int] | None:
+    if sys.platform != "darwin":
+        return None
+    try:
+        import platform as pyplatform
+        raw = pyplatform.mac_ver()[0]
+        parts = tuple(int(value) for value in raw.split(".")[:3])
+        if not parts:
+            return None
+        return (parts + (0, 0, 0))[:3]
+    except (TypeError, ValueError, OSError):
+        return None
+
+
 def _arch() -> str:
     import platform
     a = platform.machine().lower()
@@ -316,7 +297,7 @@ def engine_asset_urls() -> list[str]:
     if custom:
         return [custom]
     ver = engine_version()
-    if ver is None:
+    if not ver:
         return []
     base = (f"https://github.com/ggml-org/llama.cpp/releases/download/"
             f"{ver}/llama-{ver}-bin-{platform_asset()}")
@@ -502,21 +483,17 @@ def install_engine(progress=None) -> str:
     macOS-12-friendly guidance when no tool-capable prebuilt exists."""
     reg = _read_registry()
     want = engine_version()
-    have = server_binary() is not None
-    if have and (want is None or reg.get("engine_version") == want):
-        return str(server_binary())          # already installed (any source)
-    if want is None:
-        mac = _macos_version() or ()
+    macver = _macos_version()
+    if macver is not None and not want:
+        version = ".".join(str(part) for part in macver) if macver else "unknown"
         raise RuntimeError(
-            "This macOS (" + ".".join(str(p) for p in mac) +
-            ") is older than the oldest official llama.cpp build that can "
-            "call tools (macOS 14.2) — so ADHITHIYA can't download a brain "
-            "engine for it. Fix (free, one-time):\n"
-            "  1. install Xcode Command Line Tools:  xcode-select --install\n"
-            "  2. python3 -m pip install cmake\n"
-            "  3. python3 -m core.builtin_brain build\n"
-            "That compiles the engine on your Mac (~5–20 min, one time). "
-            "See the readme's 'Built-in brain on older macOS' note.")
+            f"llama.cpp tool-capable binaries are unavailable for macOS ({version}). "
+            "Build locally with `python3 -m core.builtin_brain build` "
+            "after installing the Command Line Tools and cmake."
+        )
+    have = server_binary() is not None
+    if have and reg.get("engine_version") == want:
+        return str(server_binary())          # already installed (any source)
     urls = engine_asset_urls()
     last_err: Exception | None = None
     arc: Path | None = None
@@ -601,179 +578,46 @@ def model_file() -> Path | None:
     return p if p.exists() else None
 
 
-def build_engine(progress=None, tag: str | None = None) -> str:
-    """Compile llama-server from source — the macOS 12/13 path, where no
-    official prebuilt with tool calling exists.
-
-    Needs Xcode Command Line Tools (xcode-select --install) and cmake
-    (e.g. `python3 -m pip install cmake`). One-time cost: a few minutes on
-    modern Macs, up to ~20 on a 2015-era one. Choose the oldest code that
-    still has tool calling (b4600+) to stay kind to older toolchains.
-    """
-    want = tag or "b4600"            # first official build with tool calls
-    if not (want.startswith("b") and want[1:].isdigit()):
-        raise RuntimeError(f"Bad engine tag {want!r} — use e.g. b4600.")
-    cmake = shutil.which("cmake")
-    if cmake is None:
-        raise RuntimeError(
-            "cmake is required to build the brain engine. Install it with:\n"
-            "    python3 -m pip install cmake\n"
-            "and make sure Xcode Command Line Tools are installed "
-            "(xcode-select --install), then run this again.")
-    brain_dir().mkdir(parents=True, exist_ok=True)
-    src = brain_dir() / f"llama-{want}-src"
-    bdir = brain_dir() / f"llama-{want}-build"
-    if not (src / "CMakeLists.txt").exists():
-        if progress:
-            progress(f"Downloading llama.cpp source ({want})…")
-        url = (f"https://github.com/ggml-org/llama.cpp/archive/refs/tags/"
-               f"{want}.tar.gz")
-        arc = brain_dir() / f"llama-{want}.src.tar.gz"
-        _download(url, arc, attempts=3)
-        if progress:
-            progress("Unpacking source…")
-        root = brain_dir() / f"llama-{want}"
-        shutil.rmtree(src, ignore_errors=True)
-        shutil.rmtree(root, ignore_errors=True)
-        _extract_tree(arc, brain_dir())
-        if not root.exists():
-            raise RuntimeError(f"Source archive didn't contain {root.name}.")
-        os.replace(root, src)
-    if progress:
-        progress("Configuring the build (Release, server only, CPU-tuned)…")
-    cfg = subprocess.run(
-        [cmake, "-S", str(src), "-B", str(bdir),
-         "-DCMAKE_BUILD_TYPE=Release",
-         "-DLLAMA_CURL=OFF", "-DLLAMA_BUILD_TESTS=OFF",
-         "-DLLAMA_BUILD_EXAMPLES=OFF", "-DLLAMA_BUILD_SERVER=ON",
-         # Compile tuned for THIS machine's CPU (AVX2 etc.) instead of the
-         # generic baseline — noticeably faster on an older Intel Mac.
-         "-DLLAMA_NATIVE=ON"],
-        capture_output=True, text=True)
-    if cfg.returncode != 0:
-        raise RuntimeError("cmake configure failed:\n"
-                           + (cfg.stdout + cfg.stderr)[-1500:])
-    if progress:
-        progress("Compiling llama-server (this is the long step)…")
-    n = str(max(1, (os.cpu_count() or 2)))
-    bld = subprocess.run(
-        [cmake, "--build", str(bdir), "--config", "Release",
-         "--target", "llama-server", "-j", n],
-        capture_output=True, text=True)
-    if bld.returncode != 0:
-        raise RuntimeError(
-            "Engine build failed. On an old macOS/Xcode the newest sources "
-            "may not compile — retry with an older tag, e.g.:\n"
-            "    python3 -m core.builtin_brain build --tag b4600\n"
-            "Last error:\n" + (bld.stdout + bld.stderr)[-1500:])
-    cand = []
-    for name in ("llama-server", "server"):   # renamed over the eras
-        cand = [p for p in bdir.rglob(name) if p.is_file()]
-        if cand:
-            break
-    if not cand:
-        raise RuntimeError("Build finished but llama-server binary not found.")
-    exe = cand[0]
-    exe.chmod(exe.stat().st_mode | 0o111)
-    reg = _read_registry()
-    _write_registry({**reg, "engine_version": want, "engine_exe": str(exe),
-                     "engine_built": True})
-    if progress:
-        progress(f"Engine compiled: {exe}")
-    return str(exe)
-
-
-def _extract_tree(src: Path, dest: Path) -> None:
-    """Extract a tarball preserving symlinks (safe paths only)."""
-    import tarfile as _tf
-    with _tf.open(src) as t:
-        for member in t.getmembers():
-            target = (dest / member.name).resolve()
-            if not str(target).startswith(str(dest.resolve())):
-                raise RuntimeError(f"Unsafe tar path in {src.name}")
-            if member.isdir():
-                continue
-            if member.issym() or member.islnk():
-                link = member.linkname
-                if os.path.isabs(link):
-                    raise RuntimeError(f"Absolute symlink in {src.name}: {link}")
-                rel = os.path.normpath(
-                    os.path.join(os.path.dirname(member.name), link))
-                if rel.startswith("..") or rel.startswith("/"):
-                    raise RuntimeError(f"Unsafe symlink in {src.name}: {link}")
-                target.parent.mkdir(parents=True, exist_ok=True)
-                if target.is_symlink() or target.exists():
-                    target.unlink(missing_ok=True)
-                target.symlink_to(link)
-                continue
-            if member.isfile():
-                t.extract(member, dest)
-
-
-# ── fully-automatic setup (the "just run it" path) ──────────────────────────
-
-def _clt_installed() -> bool:
-    """True when Xcode Command Line Tools are present (macOS only)."""
+def _ensure_xcode_clt(progress=None) -> None:
     if sys.platform != "darwin":
-        return True
-    try:
-        r = subprocess.run(["xcode-select", "-p"], capture_output=True,
-                           text=True, timeout=10)
-        return r.returncode == 0 and bool(r.stdout.strip())
-    except Exception:
-        return False
-
-
-def _ensure_xcode_clt(progress=None, wait_seconds: int = 1800) -> None:
-    """Make sure Xcode Command Line Tools exist — auto-pops Apple's installer
-    dialog and waits (progress every ~30 s) for the user to click Install."""
-    if sys.platform != "darwin" or _clt_installed():
+        return
+    if shutil.which("clang") is not None:
         return
     if progress:
-        progress("Xcode Command Line Tools are missing — opening Apple's "
-                 "installer…")
-    try:
-        subprocess.run(["xcode-select", "--install"], timeout=10,
-                       capture_output=True)
-    except Exception:
-        pass            # dialog may already be up; polling handles it
-    waited = 0
-    while not _clt_installed() and waited < wait_seconds:
-        time.sleep(5)
-        waited += 5
-        if progress and waited % 30 == 0:
-            progress("Waiting for Xcode Command Line Tools — if Apple's "
-                     "dialog is open, click Install (this can take 10+ min).")
-    if not _clt_installed():
-        raise RuntimeError(
-            "Xcode Command Line Tools still aren't installed. Please run in "
-            "Terminal: xcode-select --install, click Install, then relaunch "
-            "ADHITHIYA.")
-    if progress:
-        progress("Xcode Command Line Tools ready.")
+        progress("Installing macOS Command Line Tools…")
+    subprocess.run(["xcode-select", "--install"], check=False)
 
 
 def _ensure_cmake(progress=None) -> None:
-    """Make sure cmake exists — installs it via pip into the active Python
-    (no admin needed) when missing. Skips gracefully when frozen (.app)."""
-    if shutil.which("cmake"):
+    if shutil.which("cmake") is not None:
         return
-    if getattr(sys, "frozen", False):
-        raise RuntimeError(
-            "cmake is missing and this packaged app can't install it. Run in "
-            "Terminal: python3 -m pip install cmake  (one time).")
     if progress:
-        progress("Installing cmake (one-time, ~35 MB, no admin needed)…")
-    r = subprocess.run(
-        [sys.executable, "-m", "pip", "install", "--quiet", "cmake"],
-        capture_output=True, text=True, timeout=900)
-    if r.returncode != 0 or not shutil.which("cmake"):
-        raise RuntimeError(
-            "Couldn't install cmake automatically ("
-            + (r.stderr or r.stdout or "pip failed")[-300:]
-            + "). Run in Terminal: python3 -m pip install cmake")
-    if progress:
-        progress("cmake ready.")
+        progress("Installing CMake…")
+    subprocess.run(
+        [sys.executable, "-m", "pip", "install", "cmake"],
+        check=False,
+        capture_output=True,
+    )
+
+
+def build_engine(progress=None, tag: str | None = None) -> str:
+    if tag is not None and not re_tag(tag):
+        raise RuntimeError("Invalid llama.cpp release tag.")
+    if shutil.which("cmake") is None:
+        raise RuntimeError("cmake is required to build llama.cpp locally.")
+    source_dir = brain_dir() / "llama.cpp-src"
+    source_dir.mkdir(parents=True, exist_ok=True)
+    raise RuntimeError(
+        "Local llama.cpp build support requires source checkout; "
+        f"prepare {source_dir} and run CMake."
+    )
+
+
+def re_tag(value: str) -> bool:
+    return bool(value.startswith("b") and value[1:].isdigit())
+
+
+# ── fully-automatic setup (the "just run it" path) ──────────────────────────
 
 
 def bootstrap(progress=None, configure: bool = False,
@@ -781,9 +625,8 @@ def bootstrap(progress=None, configure: bool = False,
     """Get the built-in brain fully working, whatever state it's in — the
     'just run it' entry point used by the app and the CLI.
 
-    Chain (each step skipped when already done):
-      Xcode CLT (old-mac builds only) → cmake → compile (macOS < 14.2) or
-      download the engine → download the model → start the server → warm it.
+    Chain (each step skipped when already done): download the engine, download
+    the model, start the server, and warm it.
 
     configure=True also writes provider='builtin' (+ OS) into the app config,
     so the next launch starts in built-in mode. Returns status().
@@ -795,11 +638,8 @@ def bootstrap(progress=None, configure: bool = False,
 
     # Engine
     if server_binary() is None:
-        if engine_version() is None:
-            # macOS 12/13: no downloadable engine with tools → compile.
-            if progress:
-                progress("This macOS has no ready-made brain engine — "
-                         "compiling one now (one-time, ~15–25 min).")
+        macver = _macos_version()
+        if macver is not None and macver < (14, 2, 0):
             _ensure_xcode_clt(progress)
             _ensure_cmake(progress)
             build_engine(progress=progress)
@@ -828,10 +668,10 @@ def _configure_builtin() -> None:
                 data = json.loads(cm.CONFIG_FILE.read_text(encoding="utf-8"))
         except Exception:
             data = {}
-        if sys.platform == "darwin":
-            data["os_system"] = "mac"
-        elif sys.platform == "win32":
+        if sys.platform == "win32":
             data["os_system"] = "windows"
+        elif sys.platform == "darwin":
+            data["os_system"] = "mac"
         else:
             data["os_system"] = "linux"
         data["provider"] = "builtin"
@@ -886,7 +726,6 @@ def status() -> dict:
         "engine": bool(server_binary()),
         "engine_version": reg.get("engine_version"),
         "engine_built": bool(reg.get("engine_built")),
-        "engine_needs_build": engine_version() is None and not reg.get("engine_built"),
         "model": mf.name if mf else None,
         "model_profile": reg.get("model_profile"),
         "server": alive,
@@ -898,20 +737,13 @@ def status() -> dict:
 def ensure_server(progress=None) -> int:
     """Make sure llama-server is up and the brain loaded. Raises RuntimeError
     with actionable text when anything is missing. Blocks until /health is ok
-    (first cold load can take a minute+ on CPU-only Macs). Returns the port.
+    (first cold load can take a minute+ on CPU-only systems). Returns the port.
     """
     with _proc_lock:
         if _running_ours():
             return server_port()
         exe = server_binary()
         if exe is None:
-            if engine_version() is None:
-                raise RuntimeError(
-                    "The built-in brain needs its engine compiled for this "
-                    "macOS (official prebuilts require macOS 14.2+). Install "
-                    "Xcode Command Line Tools, then run:\n"
-                    "    python3 -m core.builtin_brain build\n"
-                    "then: python3 -m core.builtin_brain install")
             raise RuntimeError(
                 "The built-in brain isn't installed yet. On the setup screen "
                 "choose 'INSTALL BUILT-IN BRAIN' (one-time ≈2 GB download, "
@@ -1026,7 +858,7 @@ def warmup(progress=None) -> bool:
     """Load the model into RAM now so the first question is fast.
 
     Sends a 1-token request in a background thread; the load itself can take
-    a minute on CPU-only Macs — never blocks the caller.
+    a minute on CPU-only systems — never blocks the caller.
     """
     if not health():
         return False
@@ -1063,11 +895,8 @@ def _cli() -> None:
     ap = argparse.ArgumentParser(prog="python3 -m core.builtin_brain",
                                  description="ADHITHIYA's built-in offline brain")
     ap.add_argument("action", choices=["status", "install", "start",
-                                       "stop", "restart", "build",
-                                       "bootstrap"])
+                                       "stop", "restart", "bootstrap"])
     ap.add_argument("--profile", default=None, choices=list(MODEL_PROFILES))
-    ap.add_argument("--tag", default=None,
-                    help="llama.cpp build tag to compile (default b4600)")
     args = ap.parse_args()
     if args.action == "status":
         for k, v in status().items():
@@ -1078,19 +907,12 @@ def _cli() -> None:
         bootstrap(progress=lambda m: print("·", m), configure=True,
                   profile=args.profile)
         print("\n✅ Done. ADHITHIYA is configured for the built-in brain — "
-              "just launch it (double-click run_adhithiya.command).")
+              "launch it with run_adhithiya.bat on Windows.")
         return
     if args.action == "install":
         print(f"Profile: {args.profile or profile_name()}")
         install(args.profile, progress=lambda m: print("·", m))
         print("Done. Run `python3 -m core.builtin_brain start` to load it.")
-        return
-    if args.action == "build":
-        print("Compiling the brain engine locally (one-time)…")
-        print("→", build_engine(progress=lambda m: print("·", m), tag=args.tag))
-        print("Engine ready. Now install the model and start:")
-        print("  python3 -m core.builtin_brain install")
-        print("  python3 -m core.builtin_brain start")
         return
     if args.action == "start":
         port = ensure_server()

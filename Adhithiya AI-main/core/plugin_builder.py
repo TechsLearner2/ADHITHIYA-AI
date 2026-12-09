@@ -255,7 +255,7 @@ def _generate(
     from core.llm import chat
 
     target_os = target_os or platform.system()
-    if target_os not in {"Windows", "Darwin", "Linux"}:
+    if target_os not in {"Windows", "Linux", "Darwin"}:
         raise ValueError(f"Unsupported plugin target OS: {target_os}")
     evidence = []
     for result in (research_results or [])[:5]:
@@ -366,7 +366,7 @@ def _validate_draft(code: str, target_os: str | None = None):
         draft_file = Path(temp_dir) / "draft.py"
         draft_file.write_text(code, encoding="utf-8")
         try:
-            record = load_plugin_file(draft_file, "adhithiya_draft")
+            record = load_plugin_file(draft_file, "adhithiya_draft", target_os)
             if record.valid and record.platforms != (target_os,):
                 record.valid = False
                 record.error = (
@@ -511,7 +511,7 @@ def _build(parameters: dict, registry, player) -> str:
     confirmed = bool(parameters.get("confirmed"))
     name_hint = _slug_name(parameters.get("name"))
     target_os = platform.system()
-    if target_os not in {"Windows", "Darwin", "Linux"}:
+    if target_os not in {"Windows", "Linux", "Darwin"}:
         return f"I can't build a plugin for unsupported OS '{target_os}'."
 
     draft = _find_draft(name_hint, confirmed, goal, target_os)

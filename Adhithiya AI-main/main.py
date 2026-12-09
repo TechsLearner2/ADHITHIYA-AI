@@ -165,6 +165,36 @@ OUTPUT_BLOCKSIZE      = 512      # explicit small output buffer (~21 ms @ 24 kHz
 DEFAULT_PREBUFFER_MS  = 80       # jitter cushion before playback starts each turn
 MAX_BATCH_BYTES       = 4800     # ~100 ms @ 24 kHz / 16-bit mono per write
 
+
+class _VoiceActivityDetector:
+    def __init__(self, calibrated_threshold: int | None = None):
+        self._noise_rms = 120.0
+        self._candidate_frames = 0
+        self._calibrated_threshold = calibrated_threshold
+
+    def reset(self):
+        self._candidate_frames = 0
+
+    def is_speech(
+        self, rms: float, active: bool = False,
+        calibrated_threshold: int | None = None,
+    ) -> bool:
+        if active:
+            return rms >= max(240.0, self._noise_rms * 1.35)
+
+        configured = calibrated_threshold or self._calibrated_threshold
+        floor = float(configured) if configured else 400.0
+        noise_multiplier = 1.35 if configured else 1.7
+        threshold = max(floor, self._noise_rms * noise_multiplier)
+        if rms >= threshold:
+            self._candidate_frames = min(2, self._candidate_frames + 1)
+            return self._candidate_frames >= 2
+
+        self._candidate_frames = 0
+        self._noise_rms = min(4000.0, self._noise_rms * 0.96 + min(rms, threshold) * 0.04)
+        return False
+
+
 def _get_api_key() -> str:
     from core.llm import get_api_key
     key = get_api_key()
@@ -254,8 +284,9 @@ TOOL_DECLARATIONS = [
         "name": "system_status",
         "description": (
             "Returns real-time system metrics: CPU usage, RAM, GPU load, CPU temperature, "
-            "uptime, and process count. Use when the user asks about computer performance, "
-            "temperature, memory, or resource usage."
+            "uptime, process count, and the five processes using the most RAM. Use this "
+            "when the user asks what is using/eating memory or RAM, or asks about computer "
+            "performance, temperature, or resource usage."
         ),
         "parameters": {
             "type": "OBJECT",
@@ -1443,6 +1474,9 @@ class AdhithiyaAssistant:
         buf = bytearray()
         in_speech = False
         last_speech = time.monotonic()
+        vad = _VoiceActivityDetector(
+            getattr(self.ui, "voice_activity_threshold", None)
+        )
 
         def _rms(b: bytes) -> float:
             if not b:
@@ -1463,7 +1497,10 @@ class AdhithiyaAssistant:
                     speaking = self._is_speaking
                 if speaking or self.ui.muted or self._phone_active:
                     buf.clear()
+                    if in_speech:
+                        loop.call_soon_threadsafe(self.ui.set_voice_activity, False)
                     in_speech = False
+                    vad.reset()
                     continue
 
                 data = chunk.tobytes()
@@ -1480,12 +1517,21 @@ class AdhithiyaAssistant:
                     loop.call_soon_threadsafe(
                         self._on_voice_gate_notice, f"Voice matched — {_who}.")
                 if decision is None or not decision.accepted:
+                    if in_speech:
+                        loop.call_soon_threadsafe(self.ui.set_voice_activity, False)
+                    in_speech = False
+                    buf.clear()
+                    vad.reset()
                     continue
 
-                if _rms(data) > 300.0:
+                if vad.is_speech(
+                    _rms(data), in_speech,
+                    getattr(self.ui, "voice_activity_threshold", None),
+                ):
                     if not in_speech:
                         buf.clear()
                         in_speech = True
+                        loop.call_soon_threadsafe(self.ui.set_voice_activity, True)
                     buf.extend(data)
                     last_speech = time.monotonic()
                 elif in_speech:
@@ -1494,11 +1540,14 @@ class AdhithiyaAssistant:
                         pcm = bytes(buf)
                         buf.clear()
                         in_speech = False
+                        vad.reset()
+                        loop.call_soon_threadsafe(self.ui.set_voice_activity, False)
                         if len(pcm) >= SEND_SAMPLE_RATE:  # at least ~1 s of speech
                             self._finalize_speech(pcm)
         except Exception as e:
             print(f"[ADHITHIYA] ❌ Mic loop: {e}")
         finally:
+            loop.call_soon_threadsafe(self.ui.set_voice_activity, False)
             try:
                 stream.stop()
                 stream.close()
@@ -1507,9 +1556,13 @@ class AdhithiyaAssistant:
 
     def _finalize_speech(self, pcm: bytes) -> None:
         """Transcribe a finished utterance and queue it for the conversation loop."""
+        if self.ui.muted:
+            return
         loop = self._loop
 
         def _transcribe() -> str:
+            if self.ui.muted:
+                return ""
             try:
                 from core.llm import transcribe_wav
                 return transcribe_wav(self._pcm_to_wav(pcm, SEND_SAMPLE_RATE))
@@ -1519,7 +1572,7 @@ class AdhithiyaAssistant:
 
         async def _do():
             text = (await asyncio.to_thread(_transcribe) or "").strip()
-            if text:
+            if text and not self.ui.muted:
                 self._last_user_speech = time.monotonic()
                 try:
                     self._transcript_queue.put_nowait(text)
@@ -1719,10 +1772,14 @@ class AdhithiyaAssistant:
             wav = await asyncio.to_thread(_synthesize)
         except Exception as e:
             print(f"[ADHITHIYA] ❌ TTS: {e}")
+            self.ui.write_log(
+                f"ERR: Speech synthesis failed ({type(e).__name__}); see console for details."
+            )
             return
 
         pcm = await asyncio.to_thread(self._wav_to_pcm, wav, RECEIVE_SAMPLE_RATE)
         if not pcm:
+            self.ui.write_log("ERR: Speech audio could not be decoded; no audio was played.")
             return
 
         # Let any in-flight speech FINISH instead of truncating it mid-word.
@@ -2038,6 +2095,7 @@ class AdhithiyaAssistant:
         buf = bytearray()
         in_speech = False
         last_speech = time.monotonic()
+        vad = _VoiceActivityDetector()
 
         def _rms(b: bytes) -> float:
             if not b:
@@ -2057,6 +2115,7 @@ class AdhithiyaAssistant:
                     self._phone_finalize(bytes(buf))
                 buf = bytearray()
                 in_speech = False
+                vad.reset()
                 self._phone_active = False
                 continue
             self._phone_active = True
@@ -2070,7 +2129,7 @@ class AdhithiyaAssistant:
             if not isinstance(data, (bytes, bytearray, memoryview)):
                 continue
             data = bytes(data)
-            if _rms(data) > 300.0:
+            if vad.is_speech(_rms(data), in_speech):
                 if not in_speech:
                     buf = bytearray()
                     in_speech = True
@@ -2082,18 +2141,21 @@ class AdhithiyaAssistant:
                     self._phone_finalize(bytes(buf))
                     buf = bytearray()
                     in_speech = False
+                    vad.reset()
 
     def _phone_finalize(self, pcm: bytes) -> None:
-        if len(pcm) < SEND_SAMPLE_RATE:
+        if len(pcm) < SEND_SAMPLE_RATE or self.ui.muted:
             return
         loop = self._loop
         async def _do():
+            if self.ui.muted:
+                return
             try:
                 from core.llm import transcribe_wav
                 text = (await asyncio.to_thread(transcribe_wav, self._pcm_to_wav(pcm, SEND_SAMPLE_RATE)) or "").strip()
             except Exception:
                 text = ""
-            if text:
+            if text and not self.ui.muted:
                 self._last_user_speech = time.monotonic()
                 try:
                     self._transcript_queue.put_nowait(text)
@@ -2199,6 +2261,8 @@ class AdhithiyaAssistant:
         self._last_transcript_ts = 0.0
         while True:
             user_text = await self._transcript_queue.get()
+            if self.ui.muted:
+                continue
             # Guard: the mic pipeline can (rarely) queue the same utterance
             # twice; ignore an exact duplicate that lands within 1.5 s so it
             # never shows up as two "You: …" turns.

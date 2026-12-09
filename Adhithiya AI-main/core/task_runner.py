@@ -81,10 +81,10 @@ _TOOL_SPECS: list[tuple[str, str, dict, list[str]]] = [
      {"command": "Single allowlisted command line."}, ["command"]),
     ("set_reminder", "Set a reminder. date=YYYY-MM-DD, time=HH:MM (24h), message=text.",
      {"date": "YYYY-MM-DD", "time": "HH:MM", "message": "Reminder text."}, ["date", "time", "message"]),
-    ("list_calendar", "List upcoming macOS Calendar events.", {}, []),
-    ("add_note", "Create a note in macOS Notes.",
+    ("list_calendar", "List upcoming events in classic Outlook Calendar on Windows.", {}, []),
+    ("add_note", "Create a note in classic Outlook on Windows.",
      {"title": "Note title.", "body": "Note body."}, ["title"]),
-    ("search_notes", "Search macOS Notes.",
+    ("search_notes", "Search classic Outlook Notes on Windows.",
      {"query": "Text to find."}, ["query"]),
     ("generate_image", "Generate an image from a prompt and save it to Pictures.",
      {"prompt": "Detailed image description."}, ["prompt"]),
@@ -213,15 +213,15 @@ def _dispatch(name: str, args: dict, player) -> str:
             return reminder({"date": str(args.get("date", "")), "time": str(args.get("time", "")),
                              "message": str(args.get("message", "Reminder"))})
         if name == "list_calendar":
-            from plugins import mac_calendar
-            return mac_calendar.run({"action": "list"}, player=player)
+            from plugins import windows_calendar
+            return windows_calendar.run({"action": "list"}, player=player)
         if name == "add_note":
-            from plugins import mac_notes
-            return mac_notes.run({"action": "create", "title": str(args.get("title", "")),
-                                  "body": str(args.get("body", ""))}, player=player)
+            from plugins import windows_notes
+            return windows_notes.run({"action": "create", "title": str(args.get("title", "")),
+                                      "body": str(args.get("body", ""))}, player=player)
         if name == "search_notes":
-            from plugins import mac_notes
-            return mac_notes.run({"action": "search", "query": str(args.get("query", ""))}, player=player)
+            from plugins import windows_notes
+            return windows_notes.run({"action": "search", "query": str(args.get("query", ""))}, player=player)
         if name == "generate_image":
             from actions.image_generate import image_generate
             return image_generate({"prompt": str(args.get("prompt", ""))})

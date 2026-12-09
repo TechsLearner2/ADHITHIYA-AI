@@ -1,26 +1,21 @@
-"""Calendar integration through macOS Calendar or classic Outlook on Windows."""
+"""Calendar integration through classic Outlook on Windows."""
 
 from datetime import datetime, timedelta
 
 from . import _windows as windows
-from ._macos import (
-    MacOSPluginError,
+from ._common import (
     confirmed,
-    failure,
     finish,
-    quote_applescript,
-    run_osascript,
-    supported,
     text_value,
 )
 
 PLUGIN = {
-    "platforms": ["Darwin", "Windows"],
-    "name": "mac_calendar",
+    "platforms": ["Windows"],
+    "name": "windows_calendar",
     "description": (
-        "List upcoming calendar events or create an event in macOS Calendar or "
-        "classic Outlook on Windows. Use action 'list' or 'create'; creating "
-        "requires confirmed=true. Windows requires classic Outlook and pywin32."
+        "List upcoming calendar events or create an event in classic Outlook on "
+        "Windows. Use action 'list' or 'create'; creating requires confirmed=true. "
+        "Requires classic Outlook and pywin32."
     ),
     "parameters": {
         "type": "OBJECT",
@@ -36,14 +31,6 @@ PLUGIN = {
         "required": [],
     },
 }
-
-
-def _date_literal(value: str) -> str:
-    try:
-        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
-    except ValueError as exc:
-        raise MacOSPluginError("Use a date like 2026-09-01T14:00:00.") from exc
-    return f'date {quote_applescript(parsed.strftime("%A, %B %d, %Y at %I:%M:%S %p"))}'
 
 
 def _outlook_datetime(value: str, field: str) -> datetime:
@@ -130,49 +117,7 @@ def _run_outlook(parameters: dict, action: str) -> str:
 def run(parameters: dict, player=None, session_memory=None) -> str:
     parameters = parameters if isinstance(parameters, dict) else {}
     action = text_value(parameters, "action", "list").lower()
-    if windows.is_windows():
-        try:
-            return finish(player, _run_outlook(parameters, action))
-        except windows.WindowsPluginError as exc:
-            return finish(player, f"mac_calendar failed: {exc}")
-    if not supported():
-        return finish(player, "mac_calendar is supported on macOS and Windows only.")
-    calendar = text_value(parameters, "calendar", "Calendar")
     try:
-        if action in {"create", "add"}:
-            title = text_value(parameters, "title")
-            start = text_value(parameters, "start")
-            if not title or not start:
-                return finish(player, "Please provide an event title and start time.")
-            if not confirmed(parameters):
-                return finish(player, "Please confirm before creating that calendar event.")
-            end = text_value(parameters, "end", start)
-            script = (
-                f"tell application \"Calendar\"\n"
-                f"set targetCalendar to calendar {quote_applescript(calendar)}\n"
-                f"set newEvent to make new event at end of events of targetCalendar "
-                f"with properties {{summary:{quote_applescript(title)}, "
-                f"start date:{_date_literal(start)}, end date:{_date_literal(end)}}}\n"
-                f"set description of newEvent to {quote_applescript(text_value(parameters, 'notes'))}\n"
-                "return summary of newEvent\nend tell"
-            )
-            result = run_osascript(script) or title
-            return finish(player, f"Created calendar event: {result}.")
-        if action not in {"list", "today", "upcoming"}:
-            return finish(player, "Use calendar action list or create.")
-        script = (
-            f"tell application \"Calendar\"\n"
-            f"set targetCalendar to calendar {quote_applescript(calendar)}\n"
-            "set rows to {}\n"
-            "repeat with anEvent in (every event of targetCalendar whose start date is greater than or equal to (current date))\n"
-            "if (count of rows) is less than 10 then set end of rows to ((summary of anEvent) & \" — \" & ((start date of anEvent) as text))\n"
-            "if (count of rows) is 10 then exit repeat\n"
-            "end repeat\n"
-            "if (count of rows) is 0 then return \"No upcoming events.\"\n"
-            "set AppleScript's text item delimiters to linefeed\n"
-            "return rows as text\nend tell"
-        )
-        result = run_osascript(script) or "No upcoming events."
-        return finish(player, result)
-    except MacOSPluginError as exc:
-        return failure(player, "mac_calendar", exc)
+        return finish(player, _run_outlook(parameters, action))
+    except windows.WindowsPluginError as exc:
+        return finish(player, f"windows_calendar failed: {exc}")

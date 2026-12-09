@@ -8,7 +8,7 @@ import time
 
 import psutil
 
-_OS = platform.system()  # "Windows" | "Darwin" | "Linux"
+_OS = platform.system()  # "Windows" | "Linux"
 
 DEFAULT_THRESHOLDS = {
     "cpu":  90.0,
@@ -110,6 +110,31 @@ def _get_cpu_temp() -> float:
     return -1.0
 
 
+def get_top_memory_processes(limit: int = 5) -> list[dict]:
+    """Return the largest resident-memory consumers, skipping inaccessible processes."""
+    if limit < 1:
+        raise ValueError("limit must be at least 1")
+
+    processes = []
+    for process in psutil.process_iter(["pid", "name"]):
+        try:
+            info = process.info
+            memory_bytes = process.memory_info().rss
+        except (psutil.AccessDenied, psutil.NoSuchProcess, psutil.ZombieProcess):
+            continue
+        processes.append((
+            memory_bytes,
+            {
+                "pid": info["pid"],
+                "name": info.get("name") or "Unknown process",
+                "memory_mb": round(memory_bytes / 1024 ** 2, 1),
+            },
+        ))
+
+    processes.sort(key=lambda item: item[0], reverse=True)
+    return [process for _, process in processes[:limit]]
+
+
 def get_system_status() -> dict:
     """Snapshot of current system metrics for the system_status tool."""
     cpu  = psutil.cpu_percent(interval=0.2)
@@ -131,6 +156,7 @@ def get_system_status() -> dict:
         "gpu_percent":   round(gpu,  1) if gpu  >= 0 else None,
         "uptime":        f"{uptime_h}h {uptime_m}m",
         "process_count": len(psutil.pids()),
+        "top_memory_processes": get_top_memory_processes(),
     }
 
 

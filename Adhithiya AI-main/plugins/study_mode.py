@@ -12,8 +12,8 @@ from datetime import datetime
 from pathlib import Path
 from threading import Lock
 
-from ._macos import confirmed, finish
-from . import mac_notebooklm, mac_reminders, mac_calendar, pomodoro, quiz
+from ._common import confirmed, finish
+from . import notebooklm, windows_reminders, windows_calendar, pomodoro, quiz
 
 
 STATE_FILE = Path(__file__).resolve().parent.parent / "memory" / "study_flashcards.json"
@@ -31,8 +31,7 @@ PLUGIN = {
     "description": (
         "Student study mode for ADHITHIYA. Use it to work with NotebookLM, "
         "generate and review locally stored flashcards, start a quiz from supplied "
-        "text or NotebookLM output, track deadlines with macOS Reminders/Calendar or "
-        "classic Outlook on Windows, "
+        "text or NotebookLM output, track deadlines with classic Outlook on Windows, "
         "and start/stop/check a Pomodoro focus session. NotebookLM asking, external "
         "calendar/reminder changes, and persistent flashcard changes require "
         "confirmed=true. Never request passwords."
@@ -187,12 +186,12 @@ def _new_cards(topic: str, parameters: dict) -> list[dict]:
     if not cards and source:
         cards = _cards_from_text(source)
     if not cards and parameters.get("notebooklm_action") == "read":
-        result = mac_notebooklm.run(
+        result = notebooklm.run(
             {"action": parameters.get("notebooklm_action") or "read",
              "browser": parameters.get("browser")},
             player=None,
         )
-        if result and not result.startswith(("Could not", "Please", "mac_notebooklm is")):
+        if result and not result.startswith(("Could not", "Please", "notebooklm is")):
             cards = _cards_from_text(result)
     now = datetime.now().isoformat(timespec="seconds")
     return [
@@ -325,7 +324,7 @@ def _review_quiz(parameters: dict, player) -> str:
 
 def _deadline(parameters: dict, player, action: str) -> str:
     use_calendar = bool(parameters.get("use_calendar") or parameters.get("start"))
-    target = mac_calendar if use_calendar else mac_reminders
+    target = windows_calendar if use_calendar else windows_reminders
     if action == "deadline_list":
         return finish(player, target.run({"action": "list"}, player=player))
     title = _text(parameters.get("title")) or _topic(parameters)
@@ -364,7 +363,7 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
         args["action"] = requested or (
             action_suffix if action_suffix in {"open", "read", "ask"} else "open"
         )
-        return finish(player, mac_notebooklm.run(args, player=player))
+        return finish(player, notebooklm.run(args, player=player))
     if action in {
         "generate_flashcards", "flashcards_generate", "flashcard_generate",
         "add_flashcards",

@@ -10,7 +10,7 @@ from core.plugin_loader import PluginRegistry
 from core import plugin_builder as pb
 
 SAMPLE_CODE = '''PLUGIN = {
-    "platforms": ["Linux"],
+    "platforms": ["Windows"],
     "name": "hello_tool",
     "description": "Greets the user by name.",
     "parameters": {
@@ -57,17 +57,17 @@ def test_scan_safe():
 
 
 def test_generated_plugin_must_target_the_detected_os():
-    assert pb._validate_draft(SAMPLE_CODE, "Linux").valid
+    assert pb._validate_draft(SAMPLE_CODE, "Windows").valid
 
-    no_platform = SAMPLE_CODE.replace('    "platforms": ["Linux"],\n', "")
-    record = pb._validate_draft(no_platform, "Linux")
+    no_platform = SAMPLE_CODE.replace('    "platforms": ["Windows"],\n', "")
+    record = pb._validate_draft(no_platform, "Windows")
     assert not record.valid
-    assert "must declare platforms=['Linux']" in record.error
+    assert "must declare platforms=['Windows']" in record.error
 
-    wrong_platform = SAMPLE_CODE.replace('["Linux"]', '["Darwin"]')
-    record = pb._validate_draft(wrong_platform, "Linux")
+    wrong_platform = SAMPLE_CODE.replace('["Windows"]', '["Darwin"]')
+    record = pb._validate_draft(wrong_platform, "Windows")
     assert not record.valid
-    assert "Unsupported on Linux" in record.error
+    assert "Unsupported on Windows" in record.error
 
 
 def test_scan_rejects_dangerous():
@@ -217,7 +217,7 @@ def test_builder_targets_the_detected_windows_host(registry, isolated, monkeypat
 def test_builder_repairs_a_draft_for_the_wrong_operating_system(
     registry, isolated, monkeypatch,
 ):
-    wrong_os_code = SAMPLE_CODE.replace('["Linux"]', '["Darwin"]')
+    wrong_os_code = SAMPLE_CODE.replace('["Windows"]', '["Darwin"]')
     drafts = iter([wrong_os_code, SAMPLE_CODE])
     repairs = []
 
@@ -228,9 +228,9 @@ def test_builder_repairs_a_draft_for_the_wrong_operating_system(
     monkeypatch.setattr(pb, "_generate", generate)
     preview = pb.run({"action": "build", "goal": "greet by name"}, registry)
 
-    assert "Target OS: Linux" in preview
+    assert "Target OS: Windows" in preview
     assert len(repairs) == 2
-    assert "Unsupported on Linux" in repairs[1]
+    assert "Unsupported on Windows" in repairs[1]
     assert "drafted" in preview
 
 
@@ -241,7 +241,7 @@ def test_search_plugin_uses_live_search_helper_when_dispatched(
 
     plugin_code = '''from actions.web_search import search_results
 PLUGIN = {
-    "platforms": ["Linux"],
+    "platforms": ["Windows"],
     "name": "lookup_tool",
     "description": "Looks up a topic using live web search.",
     "parameters": {

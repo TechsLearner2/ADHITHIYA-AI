@@ -83,6 +83,38 @@ def send_media_key(virtual_key: int) -> None:
         raise WindowsPluginError(f"Could not send the media key: {exc}") from exc
 
 
+def request_process_close(pid: int) -> int:
+    """Post WM_CLOSE to visible top-level windows owned by a process."""
+    if not is_windows():
+        raise WindowsPluginError("Windows process controls are available on Windows only.")
+    try:
+        import ctypes
+
+        user32 = ctypes.windll.user32
+        callback_type = ctypes.WINFUNCTYPE(
+            ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p
+        )
+        matching_windows = []
+
+        def visit(hwnd, _):
+            owner_pid = ctypes.c_ulong()
+            user32.GetWindowThreadProcessId(hwnd, ctypes.byref(owner_pid))
+            if owner_pid.value == pid and user32.IsWindowVisible(hwnd):
+                matching_windows.append(hwnd)
+            return True
+
+        callback = callback_type(visit)
+        if not user32.EnumWindows(callback, 0):
+            raise ctypes.WinError()
+        posted = sum(
+            bool(user32.PostMessageW(hwnd, 0x0010, 0, 0))
+            for hwnd in matching_windows
+        )
+        return posted
+    except Exception as exc:
+        raise WindowsPluginError(f"Could not request the process to close: {exc}") from exc
+
+
 def set_master_volume(percent: int) -> None:
     """Set the Windows output-device volume using the optional pycaw backend."""
     if not is_windows():

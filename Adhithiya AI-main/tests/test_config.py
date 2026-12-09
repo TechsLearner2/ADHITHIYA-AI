@@ -82,6 +82,24 @@ def test_save_api_key_infers_provider_without_storing_default(monkeypatch, tmp_p
     assert "provider" not in saved
 
 
+def test_voice_activity_threshold_is_persisted_and_validated(monkeypatch, tmp_path):
+    config_file = tmp_path / "home" / "config" / "api_keys.json"
+    config_file.parent.mkdir(parents=True)
+    config_file.write_text(json.dumps({"provider": "groq", "unrelated": "kept"}))
+    monkeypatch.setattr(cm, "CONFIG_FILE", config_file)
+    monkeypatch.setattr(cm, "get_base_dir", lambda: tmp_path / "repo")
+    monkeypatch.setattr(cm, "_PERMS_HARDENED", False)
+
+    cm.save_voice_activity_threshold(525)
+
+    assert cm.get_voice_activity_threshold() == 525
+    saved = json.loads(config_file.read_text(encoding="utf-8"))
+    assert saved["provider"] == "groq"
+    assert saved["unrelated"] == "kept"
+    with pytest.raises(ValueError):
+        cm.save_voice_activity_threshold(99)
+
+
 def test_gateway_key_counts_as_configured(monkeypatch, tmp_path):
     config_file = tmp_path / "home" / "config" / "api_keys.json"
     config_file.parent.mkdir(parents=True)

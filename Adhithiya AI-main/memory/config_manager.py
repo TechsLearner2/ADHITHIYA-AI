@@ -245,6 +245,24 @@ def get_audio_input_device():
     return value if isinstance(value, (int, str)) and not isinstance(value, bool) else None
 
 
+def get_voice_activity_threshold() -> int | None:
+    """Return a calibrated microphone RMS threshold, if one is configured."""
+    value = load_api_keys().get("voice_activity_threshold")
+    if isinstance(value, int) and not isinstance(value, bool) and 100 <= value <= 10000:
+        return value
+    return None
+
+
+def save_voice_activity_threshold(threshold: int) -> None:
+    """Persist a calibrated microphone RMS threshold."""
+    if isinstance(threshold, bool) or not isinstance(threshold, int) or not 100 <= threshold <= 10000:
+        raise ValueError("Voice activity threshold must be an integer from 100 to 10000.")
+    ensure_config_dir()
+    data = load_api_keys()
+    data["voice_activity_threshold"] = threshold
+    _atomic_save(data)
+
+
 def save_audio_input_device(device) -> None:
     """Persist a sounddevice input index or name without touching other config."""
     ensure_config_dir()

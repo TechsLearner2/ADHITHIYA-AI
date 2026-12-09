@@ -51,7 +51,7 @@ if errorlevel 1 (
 echo [ADHITHIYA] Installing app and packaging dependencies...
 "%BUILD_PY%" -m pip install --upgrade pip
 if errorlevel 1 goto :failed
-"%BUILD_PY%" -m pip install -r requirements.txt pyinstaller faster-whisper
+"%BUILD_PY%" -m pip install -r requirements.txt pyinstaller faster-whisper "setuptools<81"
 if errorlevel 1 goto :failed
 
 echo [ADHITHIYA] Building the standalone Windows executable...

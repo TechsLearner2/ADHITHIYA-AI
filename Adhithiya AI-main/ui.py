@@ -68,8 +68,8 @@ _MIN_W,     _MIN_H     = 820, 580
 _LEFT_W  = 148
 _RIGHT_W = 340
 
-_OS = platform.system()  # "Windows" | "Darwin" | "Linux"
-FREELLMAPI_BASE_URL = "http://localhost:3001/v1"
+_OS = platform.system()  # "Windows" | "Linux"
+FREELLMAPI_BASE_URL = "http://127.0.0.1:31415/v1"
 FREELLMAPI_MODEL = "auto"
 
 
@@ -291,10 +291,10 @@ class _SysMetrics:
         if _OS == "Windows":
             return _nvml_gpu_windows()
 
-        # Linux / macOS: libnvidia-ml shared lib via ctypes
+        # Linux: libnvidia-ml shared lib via ctypes
         try:
             import ctypes
-            _lib = "libnvidia-ml.so.1" if _OS == "Linux" else "libnvidia-ml.dylib"
+            _lib = "libnvidia-ml.so.1"
 
             class _Util(ctypes.Structure):
                 _fields_ = [("gpu", ctypes.c_uint), ("memory", ctypes.c_uint)]
@@ -360,6 +360,7 @@ class HudCanvas(QWidget):
 
         self.muted    = False
         self.speaking = False
+        self.voice_detected = False
         self.state    = "INITIALISING"
         self._assistant_name = assistant_name
 
@@ -579,8 +580,10 @@ class HudCanvas(QWidget):
         sy = cy + fw * 0.40
         if self.muted:
             txt, col = "⊘  MUTED",     qcol(C.MUTED_C)
+        elif self.voice_detected:
+            txt, col = "●  VOICE DETECTED", qcol(C.GREEN)
         elif self.speaking:
-            txt, col = "●  SPEAKING",  qcol(C.ACC)
+            txt, col = "●  RESPONDING",  qcol(C.ACC)
         elif self.state == "THINKING":
             sym = "◈" if self._blink else "◇"
             txt, col = f"{sym}  THINKING",   qcol(C.ACC2)
@@ -1053,9 +1056,7 @@ class SetupOverlay(QWidget):
             }}
         """)
 
-        detected = {"darwin": "mac", "windows": "windows"}.get(
-            _OS.lower(), "linux"
-        )
+        detected = "windows" if _OS.lower() == "windows" else "linux"
         self._sel_os = detected
 
         layout = QVBoxLayout(self)
@@ -1180,13 +1181,13 @@ class SetupOverlay(QWidget):
 
         layout.addWidget(_lbl("OPERATING SYSTEM", 8, color=C.TEXT_DIM,
                                align=Qt.AlignmentFlag.AlignLeft))
-        det_name = {"windows": "Windows", "mac": "macOS", "linux": "Linux"}[detected]
+        det_name = {"windows": "Windows", "linux": "Linux"}[detected]
         layout.addWidget(_lbl(f"Auto-detected: {det_name}", 8, color=C.ACC2,
                                align=Qt.AlignmentFlag.AlignLeft))
 
         os_row = QHBoxLayout(); os_row.setSpacing(6)
         self._os_btns: dict[str, QPushButton] = {}
-        for key, label in [("windows","⊞  Windows"),("mac","  macOS"),("linux","🐧  Linux")]:
+        for key, label in [("windows","⊞  Windows"),("linux","🐧  Linux")]:
             btn = QPushButton(label)
             btn.setFont(QFont("Courier New", 9, QFont.Weight.Bold))
             btn.setFixedHeight(32)
@@ -1234,7 +1235,7 @@ class SetupOverlay(QWidget):
         """)
         builtin_btn.clicked.connect(self._submit_builtin)
         layout.addWidget(builtin_btn)
-        layout.addWidget(_lbl("engine installs automatically · older macOS may compile once · "
+        layout.addWidget(_lbl("engine installs automatically · "
                               "model auto-sized (≈0.5–2 GB); watch the log",
                               7, color=C.TEXT_DIM))
 
@@ -1618,7 +1619,7 @@ class CustomizeOverlay(QWidget):
 class PluginManagerOverlay(QWidget):
     """Floating overlay — lists discovered plugins with per-plugin ON/OFF toggles."""
 
-    _OW = 420
+    _OW = 460
 
     def __init__(self, plugins: list[dict], parent=None):
         super().__init__(parent)
@@ -1644,14 +1645,36 @@ class PluginManagerOverlay(QWidget):
         sep.setStyleSheet(f"color: {C.BORDER}; margin: 2px 0;")
         lay.addWidget(sep)
 
+        ready = sum(p.get("status") == "ready" for p in plugins)
+        disabled = sum(p.get("status") == "disabled" for p in plugins)
+        attention = len(plugins) - ready - disabled
+        summary = QLabel(
+            f"{ready} ready  ·  {disabled} disabled  ·  {attention} need attention"
+        )
+        summary.setFont(QFont("Courier New", 8))
+        summary.setStyleSheet(f"color: {C.TEXT_MED}; background: transparent;")
+        lay.addWidget(summary)
+
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll.setFixedHeight(min(430, max(100, 38 * len(plugins))))
+        contents = QWidget()
+        plugin_rows = QVBoxLayout(contents)
+        plugin_rows.setContentsMargins(2, 2, 6, 2)
+        plugin_rows.setSpacing(8)
         if not plugins:
-            empty = QLabel("No plugins found in /plugins.")
+            empty = QLabel("No plugins found.")
             empty.setFont(QFont("Courier New", 8))
             empty.setStyleSheet(f"color: {C.TEXT_DIM}; background: transparent;")
-            lay.addWidget(empty)
-
-        for p in plugins:
-            lay.addLayout(self._build_row(p))
+            plugin_rows.addWidget(empty)
+        else:
+            for plugin in plugins:
+                plugin_rows.addLayout(self._build_row(plugin))
+        plugin_rows.addStretch()
+        scroll.setWidget(contents)
+        lay.addWidget(scroll)
 
         lay.addSpacing(4)
         close_btn = QPushButton("CLOSE")
@@ -1669,23 +1692,46 @@ class PluginManagerOverlay(QWidget):
         lay.addWidget(close_btn)
         self.adjustSize()
 
-    def _build_row(self, p: dict) -> QHBoxLayout:
-        row = QHBoxLayout(); row.setSpacing(6)
+    def _build_row(self, p: dict) -> QVBoxLayout:
+        item = QVBoxLayout()
+        item.setSpacing(2)
+        row = QHBoxLayout()
+        row.setSpacing(6)
 
-        label_text = p["name"] if p["valid"] else f"{p['name']}  (⚠ {p['file']})"
+        valid = bool(p.get("valid"))
+        status = p.get("status", "ready" if valid else "invalid")
+        status_text = {
+            "ready": "READY",
+            "disabled": "DISABLED",
+            "missing_dependency": "MISSING DEPENDENCY",
+            "unsupported": "UNSUPPORTED",
+            "invalid": "INVALID",
+        }.get(status, str(status).replace("_", " ").upper())
+        diagnostic = p.get("diagnostic") or p.get("error", "")
+        label_text = p["name"] if valid else f"{p['name']}  ({p.get('file', '')})"
         lbl = QLabel(label_text)
         lbl.setFont(QFont("Courier New", 8))
-        lbl.setStyleSheet(f"color: {C.TEXT if p['valid'] else C.TEXT_DIM}; background: transparent;")
-        lbl.setToolTip(p["description"] if p["valid"] else p["error"])
+        lbl.setStyleSheet(f"color: {C.TEXT if valid else C.TEXT_DIM}; background: transparent;")
+        lbl.setToolTip(p.get("description", ""))
         lbl.setWordWrap(False)
         row.addWidget(lbl, stretch=1)
+
+        state = QLabel(status_text)
+        state.setFont(QFont("Courier New", 7, QFont.Weight.Bold))
+        state_color = C.GREEN if status == "ready" else C.MUTED_C
+        if status in {"missing_dependency", "unsupported", "invalid"}:
+            state_color = C.ACC
+        state.setStyleSheet(f"color: {state_color}; background: transparent;")
+        state.setToolTip(diagnostic)
+        row.addWidget(state)
 
         btn = QPushButton()
         btn.setFixedSize(72, 24)
         btn.setFont(QFont("Courier New", 7, QFont.Weight.Bold))
-        if not p["valid"]:
+        if not valid:
             btn.setText("BROKEN")
             btn.setEnabled(False)
+            btn.setToolTip(diagnostic)
             btn.setStyleSheet(f"""
                 QPushButton {{
                     background: transparent; color: {C.TEXT_DIM};
@@ -1694,10 +1740,18 @@ class PluginManagerOverlay(QWidget):
             """)
         else:
             btn.setCursor(Qt.CursorShape.PointingHandCursor)
-            self._style_toggle(btn, p["enabled"])
+            self._style_toggle(btn, p.get("enabled", False))
             btn.clicked.connect(lambda _, name=p["name"], b=btn: self._toggle(name, b))
         row.addWidget(btn)
-        return row
+        item.addLayout(row)
+        if status in {"missing_dependency", "unsupported", "invalid"} and diagnostic:
+            detail = QLabel(diagnostic[:360] + ("…" if len(diagnostic) > 360 else ""))
+            detail.setFont(QFont("Courier New", 7))
+            detail.setStyleSheet(f"color: {C.TEXT_DIM}; background: transparent;")
+            detail.setWordWrap(True)
+            detail.setToolTip(diagnostic)
+            item.addWidget(detail)
+        return item
 
     def _style_toggle(self, btn: QPushButton, enabled: bool):
         if enabled:
@@ -2066,13 +2120,14 @@ class AudioDiagnosticsPanel(QWidget):
     voice_refresh = pyqtSignal()
     busy_changed = pyqtSignal(bool)
     device_changed = pyqtSignal(object)
+    calibration_changed = pyqtSignal(int)
     closed = pyqtSignal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setWindowTitle("Audio diagnostics")
         self.setObjectName("AudioDiagnosticsPanel")
-        self.setFixedSize(430, 390)
+        self.setFixedSize(430, 430)
         self._stream_stop = threading.Event()
         self._stream_thread = None
         self._busy = False
@@ -2111,6 +2166,11 @@ class AudioDiagnosticsPanel(QWidget):
         self._level.setTextVisible(False)
         lay.addWidget(QLabel("INPUT LEVEL (memory-only monitor)"))
         lay.addWidget(self._level)
+        calibration = QPushButton("CALIBRATE VOICE THRESHOLD")
+        calibration.clicked.connect(self._calibrate_microphone)
+        self._calibrate_btn = calibration
+        lay.addWidget(calibration)
+        lay.addWidget(QLabel("Keep quiet for 2 seconds, then speak normally for 3 seconds."))
         row = QHBoxLayout()
         self._monitor_btn = QPushButton("START LEVEL")
         self._monitor_btn.clicked.connect(self._toggle_level)
@@ -2179,6 +2239,7 @@ class AudioDiagnosticsPanel(QWidget):
 
     def _device_changed(self):
         self.device_changed.emit(self.selected_device)
+        self._result.setText("Input changed. Restart the assistant to use it for live listening.")
         try:
             from memory.config_manager import save_audio_input_device
             save_audio_input_device(self.selected_device)
@@ -2238,6 +2299,66 @@ class AudioDiagnosticsPanel(QWidget):
             self.result_changed.emit(f"Microphone test failed: {exc}")
         finally:
             self._busy = False
+
+    def _calibrate_microphone(self):
+        if self._busy:
+            return
+        self._busy = True
+        self._calibrate_btn.setEnabled(False)
+        self._result.setText("Calibration 1/2: stay quiet for 2 seconds…")
+        threading.Thread(
+            target=self._calibrate_worker,
+            args=(self.selected_device,),
+            daemon=True,
+        ).start()
+
+    def _calibrate_worker(self, device):
+        silence = None
+        speech = None
+        try:
+            import numpy as np
+            import sounddevice as sd
+            from memory.config_manager import save_voice_activity_threshold
+
+            silence = sd.rec(2 * 16000, samplerate=16000, channels=1,
+                             dtype="int16", device=device)
+            sd.wait()
+            self.result_changed.emit("Calibration 2/2: speak normally for 3 seconds…")
+            time.sleep(0.7)
+            speech = sd.rec(3 * 16000, samplerate=16000, channels=1,
+                            dtype="int16", device=device)
+            sd.wait()
+
+            def levels(samples):
+                frames = np.asarray(samples, dtype=np.float32).reshape(-1, 320)
+                rms = np.sqrt(np.mean(np.square(frames), axis=1))
+                return rms
+
+            noise_rms = float(np.percentile(levels(silence), 75))
+            speech_rms = float(np.percentile(levels(speech), 75))
+            if speech_rms < max(350.0, noise_rms * 1.35):
+                self.result_changed.emit(
+                    "Calibration inconclusive: voice level is too close to background noise. "
+                    "Move closer to the selected microphone and try again."
+                )
+                return
+
+            threshold = int(max(100, min(10000, round(
+                noise_rms + 0.35 * (speech_rms - noise_rms)
+            ))))
+            save_voice_activity_threshold(threshold)
+            self.calibration_changed.emit(threshold)
+            self.result_changed.emit(
+                f"Calibration saved (background {noise_rms:.0f}, voice {speech_rms:.0f}, "
+                f"threshold {threshold}); it is active now. Restart if you changed the input device."
+            )
+        except Exception as exc:
+            self.result_changed.emit(f"Microphone calibration failed: {exc}")
+        finally:
+            silence = None
+            speech = None
+            self._busy = False
+            self.busy_changed.emit(False)
 
     def _speaker_test(self):
         if self._busy:
@@ -2304,6 +2425,7 @@ class AudioDiagnosticsPanel(QWidget):
 
     def _set_enroll_enabled(self, busy: bool):
         self._enroll_btn.setEnabled(not busy)
+        self._calibrate_btn.setEnabled(not busy)
 
     def _clear_voice(self):
         try:
@@ -2324,6 +2446,7 @@ class AudioDiagnosticsPanel(QWidget):
 class MainWindow(QMainWindow):
     _log_sig        = pyqtSignal(str)
     _state_sig      = pyqtSignal(str)
+    _voice_activity_sig = pyqtSignal(bool)
     _content_sig    = pyqtSignal(str, str)   # (title, text) — thread-safe content display
     _reconfig_sig   = pyqtSignal()           # trigger setup overlay from any thread
     _camera_sig     = pyqtSignal(bytes)      # show camera frame preview (small overlay)
@@ -2363,6 +2486,12 @@ class MainWindow(QMainWindow):
         self.on_interrupt      = None   # callable: () -> None — stop ADHITHIYA mid-speech
         self.get_plugins       = None   # callable: () -> list[dict], set by AdhithiyaAssistant
         self._muted            = False
+        self._voice_activity_threshold = None
+        try:
+            from memory.config_manager import get_voice_activity_threshold
+            self._voice_activity_threshold = get_voice_activity_threshold()
+        except Exception:
+            pass
         self._current_file: str | None = None
         self._remote_overlay: RemoteKeyOverlay | None = None
         self._customize_overlay: CustomizeOverlay | None = None
@@ -2461,6 +2590,7 @@ class MainWindow(QMainWindow):
         self._audio_panel.hide()
         self._audio_panel.closed.connect(self._audio_panel_closed)
         self._audio_panel.device_changed.connect(self._set_audio_input_device)
+        self._audio_panel.calibration_changed.connect(self._set_voice_activity_threshold)
         self._setup_tray()
         self._update_autostart_btn(self._check_autostart())
         from memory.config_manager import get_brief_enabled as _gbe
@@ -2479,6 +2609,7 @@ class MainWindow(QMainWindow):
 
         self._log_sig.connect(self._log.append_log)
         self._state_sig.connect(self._apply_state)
+        self._voice_activity_sig.connect(self._set_voice_activity)
         self._content_sig.connect(self._show_content)
         self._reconfig_sig.connect(self._show_setup)
         self._camera_sig.connect(self._show_camera_frame)
@@ -2820,13 +2951,11 @@ class MainWindow(QMainWindow):
             except Exception:
                 pass
 
-        # macOS: ~/Desktop is always the real path (localization is
-        # display-only). Everything else lands here as a last resort.
         return home / "Desktop"
 
     def _create_desktop_shortcut(self):
         """
-        Create a desktop shortcut on Windows / macOS / Linux.
+        Create a desktop shortcut on Windows / Linux.
         Never opens a terminal, console, or PowerShell window on any platform.
         """
         import stat as _stat
@@ -2834,7 +2963,7 @@ class MainWindow(QMainWindow):
         python  = Path(sys.executable)
         desktop = self._get_desktop_dir()
 
-        # Arc-reactor icon (.ico — also exported as .png for Linux/macOS)
+        # Arc-reactor icon (.ico — also exported as .png for Linux)
         ico_path = Path(__file__).resolve().parent / "config" / "adhithiya.ico"
         if not ico_path.exists():
             self._build_icon(ico_path)
@@ -2861,120 +2990,6 @@ class MainWindow(QMainWindow):
                 else:
                     icon_loc = str(ico_path) if ico_path.exists() else f"{target},0"
                 self._create_lnk_windows(lnk, target, args, work_dir, icon_loc)
-
-            # ── macOS — proper .app bundle (no Terminal window) ───────────────
-            elif _os == "Darwin":
-                import shutil as _shutil
-                app = desktop / "ADHITHIYA.app"
-
-                def _shq(p) -> str:
-                    """Shell-quote a path for embedding in the launcher script."""
-                    return '"' + str(p).replace('\\', '\\\\').replace('"', '\\"') + '"'
-
-                # ── Frozen build: shortcut points at the real app bundle ──────
-                if getattr(sys, "frozen", False):
-                    bundle = Path(sys.executable).resolve()
-                    # sys.executable → …/ADHITHIYA.app/Contents/MacOS/ADHITHIYA
-                    if bundle.name == "ADHITHIYA":
-                        bundle = bundle.parent.parent
-                    if bundle.suffix == ".app" and bundle.exists():
-                        if app.exists() or app.is_symlink():
-                            try:
-                                app.unlink()
-                            except OSError:
-                                _shutil.rmtree(app, ignore_errors=True)
-                        try:
-                            app.symlink_to(bundle)
-                        except OSError:
-                            _shutil.copytree(bundle, app)
-                        self._log.append_log(f"SYS: Desktop shortcut created → {app}")
-                        return
-
-                # ── Source run: build a launcher .app with a fallback chain ───
-                app_dir = script.parent
-                log_file = Path.home() / ".adhithiya" / "shortcut.log"
-                # Prefer the project's own venv; fall back to the interpreter
-                # that was running when the shortcut was created. Failures are
-                # written to ~/.adhithiya/shortcut.log instead of dying silently.
-                launcher_text = (
-                    "#!/bin/bash\n"
-                    f'APP_DIR={_shq(app_dir)}\n'
-                    f'LOG={_shq(log_file)}\n'
-                    'mkdir -p "$HOME/.adhithiya" 2>/dev/null\n'
-                    'cd "$APP_DIR" 2>/dev/null || { echo "$(date): app folder not found: $APP_DIR" >> "$LOG"; exit 1; }\n'
-                    'if [ -x "$APP_DIR/.venv/bin/python" ]; then\n'
-                    '  exec "$APP_DIR/.venv/bin/python" "$APP_DIR/main.py" >> "$LOG" 2>&1\n'
-                    'elif [ -x "$APP_DIR/.venv-build/bin/python" ]; then\n'
-                    '  exec "$APP_DIR/.venv-build/bin/python" "$APP_DIR/main.py" >> "$LOG" 2>&1\n'
-                    'else\n'
-                    f'  exec {_shq(python)} {_shq(app_dir / "main.py")} >> "$LOG" 2>&1\n'
-                    'fi\n'
-                )
-
-                if app.exists() or app.is_symlink():
-                    _shutil.rmtree(app, ignore_errors=True)
-                    try:
-                        app.unlink()
-                    except OSError:
-                        pass
-                mac_dir = app / "Contents" / "MacOS"
-                res_dir = app / "Contents" / "Resources"
-                mac_dir.mkdir(parents=True, exist_ok=True)
-                res_dir.mkdir(exist_ok=True)
-
-                launcher = mac_dir / "ADHITHIYA"
-                launcher.write_text(launcher_text, encoding="utf-8")
-                launcher.chmod(launcher.stat().st_mode
-                               | _stat.S_IEXEC | _stat.S_IXGRP | _stat.S_IXOTH)
-
-                # Minimal Info.plist (required for .app recognition)
-                (app / "Contents" / "Info.plist").write_text(
-                    '<?xml version="1.0" encoding="UTF-8"?>\n'
-                    '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" '
-                    '"http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n'
-                    '<plist version="1.0"><dict>\n'
-                    '  <key>CFBundleExecutable</key><string>ADHITHIYA</string>\n'
-                    '  <key>CFBundleIdentifier</key>'
-                    '<string>com.adhithiya.assistant</string>\n'
-                    '  <key>CFBundleName</key><string>ADHITHIYA</string>\n'
-                    '  <key>CFBundlePackageType</key><string>APPL</string>\n'
-                    '  <key>CFBundleVersion</key><string>1.0</string>\n'
-                    '</dict></plist>\n'
-                )
-
-                # Optional: copy icon as .icns (skip silently if Pillow is missing)
-                try:
-                    import PIL.Image
-                    icns = res_dir / "AppIcon.icns"
-                    PIL.Image.open(ico_path).save(icns, format="ICNS")
-                    plist = app / "Contents" / "Info.plist"
-                    txt = plist.read_text()
-                    plist.write_text(
-                        txt.replace(
-                            '</dict></plist>',
-                            '  <key>CFBundleIconFile</key>'
-                            '<string>AppIcon</string>\n</dict></plist>\n',
-                        )
-                    )
-                except Exception:
-                    pass  # icon is optional
-
-                # Register with LaunchServices so Finder recognises the bundle
-                # and double-click resolves immediately (fixes flaky first click).
-                try:
-                    subprocess.run(
-                        ["/System/Library/Frameworks/CoreServices.framework/"
-                         "Frameworks/LaunchServices.framework/Support/lsregister",
-                         "-f", str(app)],
-                        check=False, timeout=15,
-                    )
-                except Exception:
-                    pass
-
-                self._log.append_log(
-                    f"SYS: Desktop shortcut created → {app}. "
-                    "First open: right-click → Open."
-                )
 
             # ── Linux — .desktop file (Terminal=false, no console) ────────────
             else:
@@ -3059,6 +3074,13 @@ class MainWindow(QMainWindow):
 
     def _set_audio_input_device(self, device):
         self.audio_input_device = device
+
+    def _set_voice_activity(self, active: bool):
+        self.hud.voice_detected = bool(active)
+        self.hud.update()
+
+    def _set_voice_activity_threshold(self, threshold: int):
+        self._voice_activity_threshold = threshold
 
     def _audio_panel_closed(self):
         if self._audio_panel:
@@ -3307,7 +3329,7 @@ class MainWindow(QMainWindow):
         self._proc_lbl.setStyleSheet(f"color: {C.TEXT_MED}; background: transparent; border: none;")
         ip_lay.addWidget(self._proc_lbl)
 
-        os_name = {"Windows": "WIN", "Darwin": "macOS", "Linux": "LINUX"}.get(_OS, _OS.upper())
+        os_name = {"Windows": "WIN", "Linux": "LINUX"}.get(_OS, _OS.upper())
         os_lbl = QLabel(f"OS  {os_name}")
         os_lbl.setFont(QFont("Courier New", 8))
         os_lbl.setStyleSheet(f"color: {C.ACC2}; background: transparent; border: none;")
@@ -3800,11 +3822,6 @@ class MainWindow(QMainWindow):
                     return False
                 finally:
                     winreg.CloseKey(key)
-            elif _OS == "Darwin":
-                launch_dir = Path.home() / "Library" / "LaunchAgents"
-                return any((launch_dir / name).exists() for name in (
-                    "com.adhithiya.assistant.plist", "com.jarvis.assistant.plist"
-                ))
             else:
                 return (Path.home() / ".config" / "autostart" / "adhithiya.desktop").exists()
         except Exception:
@@ -3830,27 +3847,6 @@ class MainWindow(QMainWindow):
                     winreg.SetValueEx(reg, "ADHITHIYA_AI", 0, winreg.REG_SZ,
                                       command)
                 winreg.CloseKey(reg)
-            elif _OS == "Darwin":
-                plist_dir = Path.home() / "Library" / "LaunchAgents"
-                plist_dir.mkdir(parents=True, exist_ok=True)
-                plist = plist_dir / "com.adhithiya.assistant.plist"
-                if currently_on:
-                    plist.unlink(missing_ok=True)
-                    (plist_dir / "com.jarvis.assistant.plist").unlink(missing_ok=True)
-                else:
-                    plist.write_text(
-                        '<?xml version="1.0" encoding="UTF-8"?>\n'
-                        '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" '
-                        '"http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n'
-                        '<plist version="1.0"><dict>\n'
-                        '  <key>Label</key><string>com.adhithiya.assistant</string>\n'
-                        '  <key>ProgramArguments</key><array>\n'
-                        f'    <string>{sys.executable}</string>\n'
-                        f'    <string>{script}</string>\n'
-                        '  </array>\n'
-                        '  <key>RunAtLoad</key><true/>\n'
-                        '</dict></plist>\n'
-                    )
             else:
                 desk_dir = Path.home() / ".config" / "autostart"
                 desk_dir.mkdir(parents=True, exist_ok=True)
@@ -4045,6 +4041,7 @@ class MainWindow(QMainWindow):
             self._tray_mute.setText("Unmute microphone" if self._muted else "Mute microphone")
             self._tray_mute.blockSignals(False)
         if self._muted:
+            self.hud.voice_detected = False
             self._apply_state("MUTED")
             self._log.append_log("SYS: Microphone muted.")
         else:
@@ -4282,6 +4279,13 @@ class AdhithiyaUI:
 
     def set_state(self, state: str):
         self._win._state_sig.emit(state)
+
+    @property
+    def voice_activity_threshold(self):
+        return self._win._voice_activity_threshold
+
+    def set_voice_activity(self, active: bool):
+        self._win._voice_activity_sig.emit(bool(active))
 
     def write_log(self, text: str):
         self._win._log_sig.emit(text)

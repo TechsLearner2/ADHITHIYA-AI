@@ -122,3 +122,21 @@ def test_generic_plugin_failure_and_missing_user_file_are_not_misdiagnosed(monke
     assert deps.diagnose_missing_software(
         "optional_tool", "Failed to open file: [Errno 2] No such file or directory: 'notes.txt'"
     ) == ""
+
+
+def test_plugin_manager_exposes_missing_dependency_guidance(monkeypatch):
+    record = plugin_loader.PluginRecord(
+        name="optional_tool",
+        description="Uses an optional package.",
+        file="optional_tool.py",
+        valid=False,
+        error="Failed to load: No module named 'missing_runtime'",
+    )
+    registry = plugin_loader.PluginRegistry({}, lambda _message: None)
+    registry._all_records = [record]
+    monkeypatch.setattr(deps, "_module_available", lambda _name: False)
+
+    [item] = registry.list_for_ui()
+
+    assert item["status"] == "missing_dependency"
+    assert "python -m pip install missing-runtime" in item["diagnostic"]

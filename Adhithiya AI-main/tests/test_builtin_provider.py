@@ -32,6 +32,30 @@ def test_builtin_tts_uses_mac_voice(monkeypatch):
     assert llm.tts_wav("hello") == b"WAVDATA"
 
 
+def test_cloud_tts_falls_back_to_native_voice_after_both_models_fail(monkeypatch):
+    models = []
+
+    def fail_cloud_tts(**kwargs):
+        models.append(kwargs["model"])
+        raise RuntimeError("cloud TTS unavailable")
+
+    monkeypatch.setattr(llm, "provider", lambda: "openai")
+    monkeypatch.setattr(llm.platform, "system", lambda: "Windows")
+    monkeypatch.setattr(
+        llm,
+        "_client",
+        lambda: type("Client", (), {
+            "audio": type("Audio", (), {
+                "speech": type("Speech", (), {"create": staticmethod(fail_cloud_tts)})(),
+            })(),
+        })(),
+    )
+    monkeypatch.setattr(llm, "_say_tts", lambda text: b"SYSTEM WAV")
+
+    assert llm.tts_wav("hello") == b"SYSTEM WAV"
+    assert models == [llm.tts_model(), llm.TTS_FALLBACK]
+
+
 def test_builtin_stt_uses_local_hybrid(monkeypatch):
     monkeypatch.setattr(llm, "_cfg", lambda: {"provider": "builtin"})
     monkeypatch.setattr(llm, "_transcribe_local", lambda wav: "heard you")
