@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><text y='52' font-size='52'>🏹</text></svg>">
 <meta name="theme-color" content="#100b18">
-<title>ASTRA: The Asura War v7.9 — Orbit Camera</title>
+<title>ASTRA: The Asura War v8.0 — Multiplayer</title>
 <style>
 :root{--gold:#ffd27b;--cyan:#82eaff;--violet:#c3a0ff;--red:#ff7182;--bg:#100b18;--pad:clamp(112px,31vw,150px)}
 *{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:var(--bg);color:#fff;font-family:system-ui,Segoe UI,Arial,sans-serif;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
@@ -399,11 +399,47 @@ body.lefty #leftPad{left:auto!important;right:14px!important}body.lefty #rightPa
   <div class="btn-row" style="margin-top:10px">
    <button class="mbtn2" id="recBtn">RECORDS</button>
    <button class="mbtn2" id="skinBtn">SKINS</button>
+   <button class="mbtn2" id="mpBtn">MULTIPLAYER</button>
   </div>
   <!-- Best score -->
   <div class="best-tag" id="bestTag"></div>
   <!-- Credits -->
   <div class="menu-credits">Procedural raga score · Sanskrit mantra synthesis · Canvas 2D</div>
+ </div>
+</div>
+<div id="mpOv" class="overlay" style="display:none;z-index:20">
+ <div class="panel" style="max-width:640px">
+  <div class="kicker">TWO GUARDIANS · ONE BATTLEFIELD</div>
+  <h1 style="font-size:clamp(30px,5vw,48px)">PLAY WITH A <span>FRIEND</span></h1>
+  <div class="sub" style="margin-bottom:14px">Co-op runs the same waves with two heroes. Enemies split their attention between you.</div>
+
+  <div style="border:1px solid #ffffff22;border-radius:12px;padding:12px;margin-bottom:12px">
+   <b style="color:#ffe1a0">SAME SCREEN</b>
+   <div style="opacity:.8;font-size:13px;line-height:1.5;margin:4px 0 8px">
+     Player 2 joins on this keyboard: <b>I J K L</b> to move, <b>Enter</b> to shoot, <b>[</b> and <b>]</b> for astra bursts.
+   </div>
+   <button class="mbtn" id="mpCouch">ADD PLAYER 2</button>
+  </div>
+
+  <div style="border:1px solid #ffffff22;border-radius:12px;padding:12px">
+   <b style="color:#9ce6ff">OVER THE INTERNET</b>
+   <div style="opacity:.8;font-size:13px;line-height:1.5;margin:4px 0 8px">
+     Direct peer-to-peer, no server and no sign-in. One of you hosts, copies the invite code, and the other pastes it.
+     Then the second code comes back the other way. After that the two games are linked.
+   </div>
+   <div class="btn-row" style="gap:8px;flex-wrap:wrap">
+     <button class="mbtn2" id="mpHost">HOST A GAME</button>
+     <button class="mbtn2" id="mpGuest">JOIN WITH A CODE</button>
+   </div>
+   <textarea id="mpCode" spellcheck="false" placeholder="Codes appear here, or paste your friend's code here"
+     style="width:100%;height:64px;margin-top:10px;background:#0d0b16;color:#cfe;border:1px solid #ffffff22;border-radius:8px;padding:8px;font:11px ui-monospace,monospace;resize:vertical"></textarea>
+   <div id="mpCode2" style="display:none;gap:8px;margin-top:8px">
+     <button class="mbtn2" id="mpCopy">COPY CODE</button>
+     <button class="mbtn2" id="mpUse">USE PASTED CODE</button>
+   </div>
+   <div id="mpStatus" style="margin-top:8px;font-size:12px;color:#9ce6ff;min-height:16px"></div>
+  </div>
+  <div class="btn-row" style="margin-top:12px"><button class="mbtn2" id="mpClose">BACK</button></div>
  </div>
 </div>
 <div id="upgrade" class="overlay"><div class="panel"><div class="kicker">ASTRA VIDYA · MASTERY INCREASED</div><h1 style="font-size:clamp(38px,7vw,65px)">CHOOSE AN <span>UPGRADE</span></h1><div class="sub">Your celestial weapon evolves. Select one boon.</div><div class="cards" id="upgradeCards"></div></div></div>
@@ -448,7 +484,7 @@ body.lefty #leftPad{left:auto!important;right:14px!important}body.lefty #rightPa
 <div id="story"><div id="sArt"></div><button id="sSkip" class="weapon">SKIP ▸▸</button><div id="sCard"></div><div id="sBox"><div id="sT"></div><div id="sL"></div><div id="sHint">tap to continue</div></div></div>
 <div class="overlay" id="pauseOv" style="display:none"><div class="panel" style="text-align:center"><h2>PAUSED</h2><p><button class="weapon" id="autoBtn"></button> <button class="weapon" id="hapBtn"></button></p><p><button class="weapon" id="musBtn"></button> <button class="weapon" id="mantBtn"></button></p><p>MUSIC VOLUME<br><input id="volR" type="range" min="0" max="100" value="100" style="width:70%"></p><p><button class="weapon" id="lefBtn"></button> <button class="weapon" id="perfBtn"></button> <button class="weapon" id="fsBtn">FULLSCREEN</button></p>
 <p><button class="weapon" id="howPause">HOW TO PLAY</button> <button class="weapon" id="resumeBtn">RESUME</button></p><small>P / Esc also pauses</small></div></div>
-<div id="howto" class="overlay"><div class="panel" id="howPanel"><div class="kicker">ASTRA · THE ASURA WAR · v7.9</div><h2>HOW TO PLAY</h2><div class="htabs" id="howTabs"></div><div id="howBody"></div><div class="hfoot"><button id="howTour">▶ GUIDED TOUR</button><button id="howClose" class="weapon" style="padding:12px 18px;font-size:11px">CLOSE</button></div></div></div>
+<div id="howto" class="overlay"><div class="panel" id="howPanel"><div class="kicker">ASTRA · THE ASURA WAR · v8.0</div><h2>HOW TO PLAY</h2><div class="htabs" id="howTabs"></div><div id="howBody"></div><div class="hfoot"><button id="howTour">▶ GUIDED TOUR</button><button id="howClose" class="weapon" style="padding:12px 18px;font-size:11px">CLOSE</button></div></div></div>
 <div id="coach"><div id="cSpot"></div><div id="cTip"><h3 id="cT"></h3><p id="cX"></p><div class="cb"><button id="cBack" class="weapon">◂ BACK</button><small id="cN"></small><button id="cNext">NEXT ▸</button></div><div style="text-align:center;margin-top:8px"><button id="cSkip" class="weapon" style="font-size:9px;padding:5px 10px">SKIP TOUR</button></div></div></div>
 <div id="mantra"><div class="mdl"></div><div class="mdl b"></div><div class="mw"><div class="mk" id="mGod"></div><div class="md" id="mDev"></div><div class="mr" id="mRom"></div><div class="mm" id="mMean"></div><div class="mbar"><i id="mFill"></i></div><div class="ms" id="mSkip">TAP TO CONTINUE</div></div></div>
 <div id="mobile" style="display:none"><button id="pauseBtn" class="weapon">II</button><div class="pad" id="leftPad"><div class="knob"></div></div><div class="pad" id="rightPad"><div class="knob"></div></div><button id="dashBtn">DASH</button><button id="divineBtn">DIVINE AID</button></div>
@@ -860,8 +896,318 @@ function drawProps(){
  for(const b of buildings)drawBuilding(b);
 }
 
+/* =====================================================================
+   MULTIPLAYER
+   Two ways to play with someone else:
+     · COUCH  — a second hero on the same keyboard (IJKL + P)
+     · ONLINE — WebRTC, peer-to-peer, no server. One invite code and one
+                reply code are pasted by hand; after that the link is direct.
+   Design: hero (P1) is left completely untouched so single-player cannot
+   regress. P2 is a parallel actor. Online, the host owns the enemy
+   simulation and ships snapshots; the guest renders puppets and sends its
+   own hits back. The map is seeded so both sides generate the same town.
+   ===================================================================== */
+let mp={on:false,mode:null,role:null,p2:null,peer:null,hpBarT:0};
+let pc=null,dc=null,netT=0,netLog=[],snapT=0,guestSeq=0;
+const MP_KEY={left:'KeyJ',right:'KeyL',up:'KeyI',down:'KeyK',fire:'Enter',skill1:'BracketLeft',skill2:'BracketRight'};
+const P1COL={body:'#efe8d6',trim:'#f2c14e'}, P2COL={body:'#ffe3b0',trim:'#e0554c'};
+
+/* deterministic map generation: both sides must build the identical town */
+let mapSeed=0;
+function seedMap(sd){
+ mapSeed=sd>>>0;
+ let st=mapSeed||1;
+ const old=Math.random;
+ Math.random=function(){st=(st*1664525+1013904223)>>>0;return st/4294967296};
+ try{makeCity()}finally{Math.random=old}
+}
+
+function newPlayer(x,y,col){
+ return {x,y,r:15,hp:140,maxHp:140,speed:305,angle:-Math.PI/2,fire:0,mv:false,
+   power:1,rate:1,range:650,down:0,revives:0,skillCd:[0,0],col};
+}
+
+/* ---------------- COUCH ---------------- */
+function startCouch(){
+ mp.on=true;mp.mode='couch';mp.role='local';
+ mp.p2=newPlayer(hero.x-54,hero.y+30,P2COL);
+ toast('CO-OP · P2 JOINS · IJKL MOVE · ENTER SHOOT · [ ] ASTRAS');
+ sound(660,.22,'triangle',.05);
+}
+
+/* ---------------- shared simulation for P2 ---------------- */
+function mpCameraRot(dx,dy){
+ if(!camYaw)return[dx,dy];
+ return[camTx*dx-camTy*dy,camTy*dx+camTx*dy];   // keep "up" as screen-up
+}
+
+function mpMovePlayer(p,mxIn,myIn,dt){
+ let [mx,my]=mpCameraRot(mxIn,myIn);
+ const l=Math.hypot(mx,my);
+ if(l>1){mx/=l;my/=l}
+ p.mv=l>.05;
+ if(p.mv){p.x+=mx*p.speed*dt;p.y+=my*p.speed*dt}
+ p.x=clamp(p.x,25,map.w-25);p.y=clamp(p.y,25,map.h-25);
+ for(const b of buildings){
+   const px=clamp(p.x,b.x,b.x+b.w),py=clamp(p.y,b.y,b.y+b.h),dx=p.x-px,dy=p.y-py;
+   if(dx*dx+dy*dy<p.r*p.r){const d=Math.hypot(dx,dy)||1;p.x=px+dx/d*(p.r+1);p.y=py+dy/d*(p.r+1)}
+ }
+ return l;
+}
+
+/* P2 fires the same astras through the same shot pool, tagged kind 'p2' so
+   the hit loop credits the right player. */
+function mpFire(p,astraIdx){
+ if(p.fire>0)return;
+ const a=astras[astraIdx]||astras[0],ang=p.angle;
+ const count=1+(p.multi||0);
+ for(let i=0;i<count;i++){
+   const q=ang+(i-(count-1)/2)*.12;
+   shots.push({x:p.x+Math.cos(q)*20,y:p.y+Math.sin(q)*20,
+     vx:Math.cos(q)*a.speed,vy:Math.sin(q)*a.speed,
+     r:(a.kind==='cosmic'?10:6),life:1.5,
+     damage:a.damage*p.power,color:a.color,kind:'p2',aKind:a.kind,pierce:0,hit:[]});
+ }
+ p.fire=a.rate/p.rate;
+ ring(p.x+Math.cos(ang)*28,p.y+Math.sin(ang)*28,a.color,22);
+ sound(560,.06,'triangle',.02);
+}
+
+function mpTickP2(dt){
+ const p=mp.p2;if(!p)return;
+ p.fire=Math.max(0,p.fire-dt);
+ for(let i=0;i<2;i++)p.skillCd[i]=Math.max(0,p.skillCd[i]-dt);
+ if(p.down>0){
+   p.down-=dt;
+   if(p.down<=0){ /* revive at the temple with half health */
+     p.hp=p.maxHp*.5;p.x=map.temple.x+rand(-30,30);p.y=map.temple.y+60;
+     ring(p.x,p.y,'#9ce6ff',80);toast('P2 RETURNS');p.revives++;
+   }
+   return;
+ }
+ // couch keyboard, or the latest input packet when online
+ let ix=0,iy=0,fireKey=false;
+ if(mp.mode==='couch'){
+   ix=(keys[MP_KEY.right]?1:0)-(keys[MP_KEY.left]?1:0);
+   iy=(keys[MP_KEY.down]?1:0)-(keys[MP_KEY.up]?1:0);
+   fireKey=!!keys[MP_KEY.fire];
+   if(keys[MP_KEY.skill1]&&p.skillCd[0]<=0){p.skillCd[0]=4.5;ring(p.x,p.y,'#8fd8ff',120);burst(p.x,p.y,'#8fd8ff',18,220)}
+   if(keys[MP_KEY.skill2]&&p.skillCd[1]<=0){p.skillCd[1]=7;p.shield=3;ring(p.x,p.y,'#ffe28a',100)}
+ }else if(mp.peer&&mp.peer.in){
+   ix=mp.peer.in.dx||0;iy=mp.peer.in.dy||0;fireKey=!!mp.peer.in.f;
+ }
+ const l=mpMovePlayer(p,ix,iy,dt);
+ // aim: nearest asura, else movement direction (P2 has no mouse)
+ let tg=null,m=1e9;
+ for(const e of asuras){const q=dist(p,e);if(q<m){m=q;tg=e}}
+ if(boss&&dist(p,boss)<m){m=dist(p,boss);tg=boss}
+ if(tg&&m<p.range)p.angle=Math.atan2(tg.y-p.y,tg.x-p.x);
+ else if(l>.05)p.angle=Math.atan2(iy,ix);
+ if(fireKey||(tg&&m<p.range))mpFire(p,1);
+ if(tg&&m<p.range)mpFire(p,1);
+}
+
+/* enemies pick whichever player is nearer, so co-op actually splits aggro */
+function mpNearestPlayer(x,y){
+ if(!mp.p2||mp.p2.down>0)return hero;
+ return dist({x,y},mp.p2)<dist({x,y},hero)?mp.p2:hero;
+}
+
+function mpHurt(p,dmg){
+ if(p.down>0)return;
+ p.hp-=dmg;
+ if(p.hp<=0){p.down=5;p.hp=0;ring(p.x,p.y,'#ff8b74',60);toast('P2 IS DOWN · REVIVING')}
+}
+
+/* ---------------- drawing the second player ---------------- */
+function mpDrawPeers(){
+ if(!mp.on)return;
+ const list=[];
+ if(mp.p2)list.push(mp.p2);
+ if(mp.peer&&mp.peer.actor)list.push(mp.peer.actor);
+ for(const p of list){
+   if(p===mp.p2&&mp.mode==='online')continue;
+   if(offV(p,120))continue;
+   const sc=zScale(p.y);
+   c.fillStyle='#00000030';c.beginPath();c.ellipse(p.x,p.y+20,14*sc,5*sc,0,0,TAU);c.fill();
+   if(p.down>0){
+     c.globalAlpha=.5;drawHuman(p.x,p.y,Math.PI/2,1.35*sc,p.col.body,p.col.trim,'hero',0,0);c.globalAlpha=1;
+     upText(p.x,p.y-44,()=>{c.fillStyle='#ffb3a0';c.font='bold 11px system-ui';c.textAlign='center';c.fillText('DOWN '+(p.down|0)+'s',p.x,p.y-44)});
+     continue;
+   }
+   heroKit(p.x,p.y,elapsed);
+   drawHuman(p.x,p.y,p.angle,1.5*sc,p.col.body,p.col.trim,'hero',p.mv?elapsed*1.3:0,0);
+   // name tag so the second player is never lost in a crowd
+   upText(p.x,p.y-46,()=>{
+     c.fillStyle='rgba(255,227,176,.92)';c.font='bold 10px system-ui';c.textAlign='center';
+     c.fillText(mp.mode==='couch'?'P2':'FRIEND',p.x,p.y-46);
+     const w=34,h=4;
+     c.fillStyle='rgba(0,0,0,.45)';c.fillRect(p.x-w/2,p.y-40,w,h);
+     c.fillStyle='#7dffc8';c.fillRect(p.x-w/2,p.y-40,w*clamp(p.hp/p.maxHp,0,1),h);
+   });
+ }
+}
+
+/* ---------------- ONLINE: WebRTC, manual signalling ---------------- */
+const ICE={iceServers:[{urls:'stun:stun.l.google.com:19302'},{urls:'stun:stun1.l.google.com:19302'}]};
+function netSay(msg){netLog.push(msg);netLog=netLog.slice(-4);const el=$('mpStatus');if(el)el.textContent=netLog[netLog.length-1]}
+
+/* SDP is verbose; strip what a direct P2P link does not need and base64 it */
+function packSDP(desc){
+ const s=JSON.stringify({t:desc.type,s:desc.sdp});
+ return btoa(unescape(encodeURIComponent(s))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+}
+function unpackSDP(txt){
+ let s=txt.trim().replace(/-/g,'+').replace(/_/g,'/');
+ while(s.length%4)s+='=';
+ const o=JSON.parse(decodeURIComponent(escape(atob(s))));
+ return {type:o.t,sdp:o.s};
+}
+
+function netInit(role){
+ mp.on=true;mp.mode='online';mp.role=role;
+ pc=new RTCPeerConnection(ICE);
+ pc.onconnectionstatechange=()=>{
+   const st=pc.connectionState;
+   if(st==='connected'){
+     netSay('CONNECTED · peer-to-peer');
+     mp.peer=mp.peer||{};mp.peer.actor=null;
+     toast('FRIEND JOINED THE FIELD');sound(720,.3,'triangle',.06);
+   }else if(st==='failed'||st==='disconnected'){netSay('LINK LOST · reconstruction needed')}
+ };
+ pc.ondatachannel=e=>bindChannel(e.channel);
+ return pc;
+}
+function bindChannel(ch){
+ dc=ch;dc.binaryType='arraybuffer';
+ dc.onopen=()=>{
+   netSay('CHANNEL OPEN · syncing world');
+   if(mp.role==='host'){netSend({k:'seed',s:mapSeed||1});netSend({k:'hi'})}
+   else {netSend({k:'hi'})}
+ };
+ dc.onmessage=e=>{try{netRecv(JSON.parse(e.data))}catch(err){}};
+}
+function hostOffer(){
+ netInit('host');
+ if(!mapSeed)mapSeed=netRandSeed();
+ bindChannel(pc.createDataChannel('astra',{ordered:false,maxRetransmits:0}));
+ return pc.createOffer().then(o=>pc.setLocalDescription(o)).then(()=>waitIce()).then(()=>{
+   $('mpCode').value=packSDP(pc.localDescription);
+   $('mpCode2').style.display='block';
+   if(active){seedMap(mapSeed);toast('WORLD SEEDED · SEND THE INVITE')}
+   netSay('INVITE CODE READY · send it to your friend');
+ });
+}
+function guestAnswer(code){
+ netInit('guest');
+ pc.ondatachannel=e=>bindChannel(e.channel);
+ const offer=unpackSDP(code);
+ return pc.setRemoteDescription(offer).then(()=>pc.createAnswer())
+   .then(a=>pc.setLocalDescription(a)).then(()=>waitIce()).then(()=>{
+     $('mpCode').value=packSDP(pc.localDescription);
+     $('mpCode2').style.display='block';
+     netSay('REPLY CODE READY · send it back');
+   });
+}
+function hostAccept(code){
+ return pc.setRemoteDescription(unpackSDP(code)).then(()=>netSay('REPLY ACCEPTED · connecting'));
+}
+function waitIce(){
+ return new Promise(res=>{
+   if(pc.iceGatheringState==='complete')return res();
+   const done=()=>{if(pc.iceGatheringState==='complete'){pc.removeEventListener('icegatheringstatechange',done);res()}};
+   pc.addEventListener('icegatheringstatechange',done);
+   setTimeout(res,4000);   // don't hang forever on trickle-only networks
+ });
+}
+
+/* the shared town: whoever hosts picks a seed and passes it along */
+function netRandSeed(){return (Math.random()*1e9)|0}
+
+function netRecv(m){
+ if(!mp.peer)mp.peer={};
+ if(m.k==='hi'){                       // guest announced itself
+   mp.peer.actor=newPlayer(hero.x+60,hero.y,P2COL);
+ }
+ if(m.k==='seed'&&mp.role==='guest'){ seedMap(m.s); }
+ if(m.k==='in'){ mp.peer.in=m; }
+ if(m.k==='state'){ applySnapshot(m); }
+ if(m.k==='over'){if(active){toast('THE LINK ENDS · YOUR FRIEND FELL');setTimeout(()=>finish(),60)}}
+ if(m.k==='hit'){                      // guest reported damage on a shared enemy
+   const e=asuras[m.i];if(e)damageAsura(e,m.d);
+   if(m.bi!==undefined&&boss)damageBoss(m.d);
+ }
+}
+function netSend(o){if(dc&&dc.readyState==='open'){try{dc.send(JSON.stringify(o))}catch(e){}}}
+
+function applySnapshot(m){
+ // guest: adopt the host's enemy state wholesale (puppets with interpolation)
+ if(Array.isArray(m.e)){
+   const now=m.t||0;
+   for(let i=0;i<m.e.length;i++){
+     const src=m.e[i];
+     let e=asuras[i];
+     if(!e){e={hp:1,max:1,r:12,speed:0,phase:0,kind:'melee',job:'raid'};asuras.push(e)}
+     e.tx=src[0];e.ty=src[1];e.hp=src[2];e.max=src[3]||src[2]||1;
+     if(e.x===undefined){e.x=src[0];e.y=src[1]}
+     e.netSnap=true;
+   }
+   if(asuras.length>m.e.length)asuras.length=m.e.length;
+ }
+ if(m.b===null){boss=null}
+ else if(m.b){
+   if(!boss)boss={max:1,hp:1,r:40,x:0,y:0,phase:0,pattern:'ten',ph:0,attack:2,cd:0};
+   boss.x=m.b[0];boss.y=m.b[1];boss.hp=m.b[2];boss.max=m.b[3]||boss.max;boss.pattern=m.b[4]||boss.pattern;
+ }
+ if(m.w!==undefined&&m.w!==wave){wave=m.w;updateHud()}
+ if(m.h&&mp.peer){                    // the host's hero, drawn as our peer
+   const a=mp.peer.actor||(mp.peer.actor=newPlayer(m.h[0],m.h[1],P2COL));
+   a.tx=m.h[0];a.ty=m.h[1];a.angle=m.h[2]||0;a.hp=m.h[3];a.maxHp=140;a.mv=!!m.h[4];
+ }
+ if(m.p&&mp.role==='guest'){          // host's view of us: authoritative health
+   hero.hp=m.p[3];
+ }
+}
+function netTick(dt){
+ if(!mp.on||mp.mode!=='online'||!mp.peer)return;
+ netT+=dt;snapT+=dt;
+ if(mp.role==='host'){
+   // the guest's own avatar, driven by packets they send us
+   const a=mp.peer.actor;
+   if(a){
+     if(mp.peer.in){
+       mpMovePlayer(a,mp.peer.in.dx||0,mp.peer.in.dy||0,dt);
+       if(mp.peer.in.a!==undefined)a.angle=mp.peer.in.a;
+       a.mv=Math.hypot(mp.peer.in.dx||0,mp.peer.in.dy||0)>.05;
+       if(mp.peer.in.f)mpFire(a,1);
+     }else{
+       const [dx,dy]=mpCameraRot(hero.x-a.x,hero.y-a.y);
+       mpMovePlayer(a,dx/Math.max(1,Math.hypot(dx,dy)),dy/Math.max(1,Math.hypot(dx,dy)),dt);
+     }
+   }
+   if(netT>.08){netT=0;netSend({k:'state',t:elapsed,
+     e:asuras.slice(0,60).map(e=>[Math.round(e.x),Math.round(e.y),Math.round(e.hp),e.max|0]),
+     b:boss?[Math.round(boss.x),Math.round(boss.y),Math.round(boss.hp),boss.max|0,boss.pattern]:null,
+     w:wave,
+     h:[Math.round(hero.x),Math.round(hero.y),+hero.angle.toFixed(2),Math.round(hero.hp),hero.mv?1:0],
+     p:a?[Math.round(a.x),Math.round(a.y),+a.angle.toFixed(2),Math.round(a.hp),a.mv?1:0]:null})}
+ }else{
+   if(netT>.05){netT=0;
+     netSend({k:'in',dx:(keys.KeyD?1:0)-(keys.KeyA?1:0)+(keys.ArrowRight?1:0)-(keys.ArrowLeft?1:0),
+       dy:(keys.KeyS?1:0)-(keys.KeyW?1:0)+(keys.ArrowDown?1:0)-(keys.ArrowUp?1:0),
+       a:+hero.angle.toFixed(2),f:(mouse.down||keys.Space)?1:0});
+   }
+   // smooth puppets toward the last snapshot
+   const k=Math.min(1,dt*7);
+   for(const e of asuras)if(e.netSnap&&e.tx!==undefined){e.x+=(e.tx-e.x)*k;e.y+=(e.ty-e.y)*k}
+   if(mp.peer.actor&&mp.peer.actor.tx!==undefined){const a=mp.peer.actor;a.x+=(a.tx-a.x)*k;a.y+=(a.ty-a.y)*k}
+ }
+}
+
 function reset(){runBosses=0;runSlain=[];rushCd=0;combo=0;comboT=0;try{mode=localStorage.getItem('astraMode')||mode}catch(e){}applyMode();astras.forEach((a,i)=>{a.damage=BASE[i].d;a.rate=BASE[i].r});gods.forEach((g,i)=>g.duration=GD[i]);BN={};lastOffer=[];
- makeCity();hero={x:map.temple.x,y:map.temple.y+70,r:15,hp:140,maxHp:140,speed:305,angle:-Math.PI/2,fire:0,dashCd:0,power:1,rate:1,range:650,level:1,shield:0,healAura:0};
+ if(mp.on&&mp.mode==='online'&&mapSeed)seedMap(mapSeed);else makeCity();
+ hero={x:map.temple.x,y:map.temple.y+70,r:15,hp:140,maxHp:140,speed:305,angle:-Math.PI/2,fire:0,dashCd:0,power:1,rate:1,range:650,level:1,shield:0,healAura:0};
+ if(mp.on&&mp.mode==='couch'){mp.p2=newPlayer(hero.x-54,hero.y+30,P2COL)}
  pendingUp=0;$('obText').textContent=VIL[0].n+' · '+VIL[0].s;$('pauseOv').style.display='none';$('bossPanel').style.display='none';$('divineNotice').style.display='none';$('toast').classList.remove('show');asuras=[];shots=[];effects=[];sparks=[];kills=0;score=0;wave=1;elapsed=0;spawn=1;xp=0;xpNeed=5;divineCharge=100;divineCooldown=0;divine=null;boss=null;invuln=0;shake=0;astraIndex=0;camera={x:hero.x,y:hero.y};
  civilians=[{x:map.temple.x-70,y:map.temple.y+30,rescued:false},{x:map.temple.x+65,y:map.temple.y-35,rescued:false},{x:map.temple.x+20,y:map.temple.y+115,rescued:false}];civilians.forEach((n,i)=>{n.type=['woman','child','elder'][i];n.seed=i*7});saved=0;lost=0;lostS=0;bossKills=0;ultCd=0;bossSp=0;$('ultBtn').style.display='none';tHp=tMax=800;tAtk=0;tSh=180;tShHit=0;saints=[];for(let i=0;i<3;i++){const a=i*TAU/3+.5;saints.push({x:map.temple.x+Math.cos(a)*170,y:map.temple.y+Math.sin(a)*150,hp:60,max:60,seed:i*5})}for(let i=0;i<4;i++)spawnCitizens(true);
  pickups=[];texts=[];rings=[];ghosts=[];allies=[];novas=[];gold=0;ritual=null;$('mantra').className='';hero.nBoost=0;flash=0;hpPrev=hero.hp;vibT=0;renderWeapons();updateHud();tension=0;guruAura=0;runBestScore=0;bossBanned={};$('diffBadge').textContent=diffMode.toUpperCase()
@@ -1062,7 +1408,9 @@ function levelUp(){if($('upgrade').style.display==='grid'){pendingUp++;return}pa
  picks.forEach((b,i)=>{const el=document.createElement('div'),n=BN[b[0]]||0;el.className='card '+b[3];el.innerHTML='<div class="kicker">'+{c:'COMMON',r:'RARE',e:'EPIC'}[b[3]]+(b[4]>1?' · LV '+(n+1)+'/'+b[4]:' · ONE-TIME')+'</div><b>'+b[1]+'</b><p>'+b[2]+'</p><div class="cardKey">'+(i+1)+'</div>';
   el.onclick=()=>{BN[b[0]]=n+1;b[6]();paused=false;$('upgrade').style.display='none';if(pendingUp>0){pendingUp--;setTimeout(levelUp,50)}toast(b[1]);sound(850,.18,'triangle',.04)};$('upgradeCards').appendChild(el)});
  $('upgrade').style.display='grid';sound(440,.3,'sine',.04)}
+let NETGHOST=false;
 function update(dt){
+ NETGHOST=!!(mp.on&&mp.mode==='online'&&mp.role==='guest');
  if(!active||paused)return;if(ritual){tickRitual(dt);return}if(hitStopCd>0)hitStopCd-=dt;if(hitStop>0){hitStop-=dt;if(hitStop>0)dt*=.28}elapsed+=dt;gold=Math.max(0,gold-dt*1.6);for(const n of [...novas]){n.t+=dt;if(n.t>=n.life)novas.splice(novas.indexOf(n),1)}hero.fire-=dt;if(hero.mv&&!lite&&Math.random()<dt*9)effects.push({x:hero.x+rand(-6,6),y:hero.y+12,vx:rand(-25,25),vy:rand(-25,25),r:rand(2,4),life:.4,max:.4,color:'#a89880'});if(hero.regen)hero.hp=Math.min(hero.maxHp,hero.hp+hero.regen*dt);hero.dashCd=Math.max(0,hero.dashCd-dt);invuln=Math.max(0,invuln-dt);if(toastT>0){toastT-=dt;if(toastT<=0)$('toast').classList.remove('show')}
  tickSynergies();
  if(divine){divine.time-=dt;if(divine.time<=0){if(divine.effect==='hanuman')hero.speed/=1.55;if(divine.effect==='durga')hero.power=Math.max(1,hero.power-.7);if(divine.effect==='kali'){hero.power=Math.max(1,hero.power-.5);hero.leech=Math.max(0,(hero.leech||0)-6)}divine=null;toast('DIVINE PRESENCE HAS WITHDRAWN')}}
@@ -1078,21 +1426,22 @@ function update(dt){
  let tg=null;if(autoAim&&Math.hypot(aim.x,aim.y)<=.15){let m=1e9;for(const e of asuras){let q=dist(hero,e);if(q<m){m=q;tg=e}}if(boss&&dist(hero,boss)<m)tg=boss;if(tg&&dist(hero,tg)>hero.range)tg=null}
  if(tg)hero.angle=Math.atan2(tg.y-hero.y,tg.x-hero.x);else if(Math.hypot(aim.x,aim.y)>.15)hero.angle=Math.atan2(aim.y,aim.x);else if(mouse.active){let target=worldAt(mouse.x,mouse.y);hero.angle=Math.atan2(target.y-hero.y,target.x-hero.x)}else if(l>.05)hero.angle=Math.atan2(my,mx);
  if(mouse.down||keys.Space||tg||Math.hypot(aim.x,aim.y)>.25)fire();
- spawn-=dt;if(spawn<=0){if(mode!=='rush'){const cnt=Math.min(2+Math.floor(wave*.5*diffMul),Math.floor(7*diffMul));for(let i=0;i<cnt;i++)spawnAsura()}spawn=Math.max(.34,1.15-wave*.055)/diffMul}
+ mpTickP2(dt);netTick(dt);
+ spawn-=dt;if(spawn<=0&&!NETGHOST){if(mode!=='rush'){const cnt=Math.min(2+Math.floor(wave*.5*diffMul),Math.floor(7*diffMul));for(let i=0;i<cnt;i++)spawnAsura()}spawn=Math.max(.34,1.15-wave*.055)/diffMul}
  let nextWave=1+Math.floor(elapsed/modeWaveRate);if(nextWave>wave){wave=nextWave;toast('ASURA LEGION · WAVE '+wave);if((wave-1)%4===0){const V=VIL[vi()];toast(V.n+' · '+V.s);story('v'+(vi()%5));$('obText').textContent=V.n+' · '+V.s;ring(hero.x,hero.y,V.t,520);shake=8}ring(hero.x,hero.y,'#ffe1a0',420);sound(240,.3,'sine',.04);waveCue();spawnCitizens(false);if(wave>=4&&wave%3===1&&saints.length&&!asuras.some(e=>e.guru))spawnGuru();if(wave%2===0)spawnSaint();
   // mode cadence: ENDLESS puts a warlord on every wave, STORY every other wave,
   // BOSS RUSH has no waves at all (handled below) so the player only ever duels warlords
   if(!boss&&(mode==='endless'||(mode==='story'&&wave%2===0)))spawnBoss()}
  if(mode==='rush'){rushCd=(rushCd||0)-dt;
   if(!boss&&rushCd<=0){rushCd=2.6;spawnBoss()} }
- for(const e of [...asuras]){if(e.guru){guruTick(e,dt);continue}let dx=hero.x-e.x,dy=hero.y-e.y,d=Math.hypot(dx,dy)||1,s=e.speed*(e.slow>0?.48:1);let dir=e.archer?(d>300?1:d<220?-1:0):1;e.tt=(e.tt||0)-dt;if(e.tt<=0){e.tt=.4;pickTarget(e);if(e.fly&&saints.length){let b=null,bd=1e9;for(const s of saints){const q=dist(e,s);if(q<bd){bd=q;b=s}}if(b)e.T=b}}if(e.T&&(e.T.dead||e.T.rescued||(e.T.hp!==undefined&&e.T.hp<=0)))e.T=null;const T=e.T;if(T){const mx=T.x-e.x,my=T.y-e.y,md=Math.hypot(mx,my)||1;if(md>(T===map.temple?(tSh>0&&!e.fly?210+e.r:150):26)){e.x+=mx/md*s*dt;e.y+=my/md*s*dt}else raidHit(e,T,dt)}else{e.x+=dx/d*s*dt*dir;e.y+=dy/d*s*dt*dir}if(e.archer){e.cd-=dt;if(e.cd<=0&&d<540){e.cd=2.2;shots.push({x:e.x,y:e.y,vx:dx/d*230,vy:dy/d*230,r:6,life:2.6,damage:7,color:'#d29bff',kind:'enemy',hit:[]})}}if(e.bomb){const dh=dist(e,hero),dtp=dist(e,map.temple);if(dh<e.r+hero.r+14||(T===map.temple&&dtp<(tSh>0?218:165))){ring(e.x,e.y,'#ff8a3a',90);burst(e.x,e.y,'#ff8a3a',20,260);shake=Math.max(shake,6);if(dh<90&&invuln<=0)hero.hp-=22;if(dtp<260){if(tSh>0)tSh=Math.max(0,tSh-30);else tHp-=30;tAtk=1}e.bomb=0;damageAsura(e,9999);continue}}
+ for(const e of (NETGHOST?[]:[...asuras])){if(e.guru){guruTick(e,dt);continue}const _tgt=mpNearestPlayer(e.x,e.y);let dx=_tgt.x-e.x,dy=_tgt.y-e.y,d=Math.hypot(dx,dy)||1,s=e.speed*(e.slow>0?.48:1);let dir=e.archer?(d>300?1:d<220?-1:0):1;e.tt=(e.tt||0)-dt;if(e.tt<=0){e.tt=.4;pickTarget(e);if(e.fly&&saints.length){let b=null,bd=1e9;for(const s of saints){const q=dist(e,s);if(q<bd){bd=q;b=s}}if(b)e.T=b}}if(e.T&&(e.T.dead||e.T.rescued||(e.T.hp!==undefined&&e.T.hp<=0)))e.T=null;const T=e.T;if(T){const mx=T.x-e.x,my=T.y-e.y,md=Math.hypot(mx,my)||1;if(md>(T===map.temple?(tSh>0&&!e.fly?210+e.r:150):26)){e.x+=mx/md*s*dt;e.y+=my/md*s*dt}else raidHit(e,T,dt)}else{e.x+=dx/d*s*dt*dir;e.y+=dy/d*s*dt*dir}if(e.archer){e.cd-=dt;if(e.cd<=0&&d<540){e.cd=2.2;shots.push({x:e.x,y:e.y,vx:dx/d*230,vy:dy/d*230,r:6,life:2.6,damage:7,color:'#d29bff',kind:'enemy',hit:[]})}}if(e.bomb){const dh=dist(e,hero),dtp=dist(e,map.temple);if(dh<e.r+hero.r+14||(T===map.temple&&dtp<(tSh>0?218:165))){ring(e.x,e.y,'#ff8a3a',90);burst(e.x,e.y,'#ff8a3a',20,260);shake=Math.max(shake,6);if(dh<90&&invuln<=0)hero.hp-=22;if(dtp<260){if(tSh>0)tSh=Math.max(0,tSh-30);else tHp-=30;tAtk=1}e.bomb=0;damageAsura(e,9999);continue}}
  if(e.heal){for(const q of asuras)if(q!==e&&dist(q,e)<160&&q.hp<q.max)q.hp=Math.min(q.max,q.hp+4*dt);if(Math.random()<dt*2)burst(e.x,e.y-12,'#7dffa8',1,30)}
  if(tSh>0&&!e.fly){const R=205+e.r,aa=Math.atan2(e.y-map.temple.y,e.x-map.temple.x);if(dist(e,map.temple)<R){e.x=map.temple.x+Math.cos(aa)*R;e.y=map.temple.y+Math.sin(aa)*R}}
- e.age=(e.age||0)+dt;e.phase+=dt*3;e.hit=Math.max(0,e.hit-dt);e.slow=Math.max(0,e.slow-dt);if(d<e.r+hero.r&&invuln<=0){hero.hp-=(e.brute?22:14)*dt;if(divine?.effect==='shield')hero.hp+=(e.brute?12:8)*dt;shake=2}}
- if(boss){let dx=hero.x-boss.x,dy=hero.y-boss.y,d=Math.hypot(dx,dy)||1;let sp=boss.speed;if(boss.pattern==='ten'){let ph=boss.hp<boss.max*.33?2:boss.hp<boss.max*.66?1:0;if(ph>boss.ph){boss.ph=ph;toast(ph===1?'A HEAD FALLS · ANOTHER RISES':'RAVANA ENRAGED · FINAL HEADS');shake=14;ring(boss.x,boss.y,'#ff7182',320);for(let i=0;i<6;i++)spawnAsura()}}if(boss.pattern==='charge'){boss.cd=(boss.cd??3)-dt;boss.st=boss.st||0;if(boss.st===0&&boss.cd<=0){boss.st=1;boss.t=.8}else if(boss.st===1){boss.t-=dt;sp=0;boss.tx=dx/d;boss.ty=dy/d;if(boss.t<=0){boss.st=2;boss.t=.6}}else if(boss.st===2){boss.t-=dt;sp=540;if(boss.t<=0){boss.st=0;boss.cd=4;shake=10;ring(boss.x,boss.y,'#ffb779',200);burst(boss.x,boss.y,'#ffb779',30,240)}}}if(boss.pattern==='blink'){boss.cd=(boss.cd??3)-dt;if(boss.cd<=0){boss.cd=4;ring(boss.x,boss.y,'#b9a2ff',120);burst(boss.x,boss.y,'#b9a2ff',16,200);boss.x=clamp(hero.x+rand(-280,280),100,map.w-100);boss.y=clamp(hero.y+rand(-280,280),100,map.h-100);ring(boss.x,boss.y,'#b9a2ff',170);boss.attack=Math.min(boss.attack,.3)}}
+ e.age=(e.age||0)+dt;e.phase+=dt*3;e.hit=Math.max(0,e.hit-dt);e.slow=Math.max(0,e.slow-dt);if(d<e.r+_tgt.r&&(_tgt===hero?invuln<=0:_tgt.down<=0)){if(_tgt===hero){hero.hp-=(e.brute?22:14)*dt;if(divine?.effect==='shield')hero.hp+=(e.brute?12:8)*dt}else mpHurt(_tgt,(e.brute?22:14)*dt);shake=2}}
+ if(boss&&!NETGHOST){const _bt=mpNearestPlayer(boss.x,boss.y);let dx=_bt.x-boss.x,dy=_bt.y-boss.y,d=Math.hypot(dx,dy)||1;let sp=boss.speed;if(boss.pattern==='ten'){let ph=boss.hp<boss.max*.33?2:boss.hp<boss.max*.66?1:0;if(ph>boss.ph){boss.ph=ph;toast(ph===1?'A HEAD FALLS · ANOTHER RISES':'RAVANA ENRAGED · FINAL HEADS');shake=14;ring(boss.x,boss.y,'#ff7182',320);for(let i=0;i<6;i++)spawnAsura()}}if(boss.pattern==='charge'){boss.cd=(boss.cd??3)-dt;boss.st=boss.st||0;if(boss.st===0&&boss.cd<=0){boss.st=1;boss.t=.8}else if(boss.st===1){boss.t-=dt;sp=0;boss.tx=dx/d;boss.ty=dy/d;if(boss.t<=0){boss.st=2;boss.t=.6}}else if(boss.st===2){boss.t-=dt;sp=540;if(boss.t<=0){boss.st=0;boss.cd=4;shake=10;ring(boss.x,boss.y,'#ffb779',200);burst(boss.x,boss.y,'#ffb779',30,240)}}}if(boss.pattern==='blink'){boss.cd=(boss.cd??3)-dt;if(boss.cd<=0){boss.cd=4;ring(boss.x,boss.y,'#b9a2ff',120);burst(boss.x,boss.y,'#b9a2ff',16,200);boss.x=clamp(hero.x+rand(-280,280),100,map.w-100);boss.y=clamp(hero.y+rand(-280,280),100,map.h-100);ring(boss.x,boss.y,'#b9a2ff',170);boss.attack=Math.min(boss.attack,.3)}}
  if(boss.pattern==='stomp'){boss.cd=(boss.cd??3)-dt;if(boss.cd<=0&&!boss.sw){boss.sw=.8;boss.cd=4}if(boss.sw>0){boss.sw-=dt;sp=0;if(boss.sw<=0){boss.sw=0;shake=14;ring(boss.x,boss.y,'#ffd28a',230);burst(boss.x,boss.y,'#ffd28a',34,260);if(dist(boss,hero)<230&&invuln<=0&&divine?.effect!=='shield'){hero.hp-=28;invuln=.6}}}}
- boss.x+=(boss.st===2?boss.tx:dx/d)*sp*dt;boss.y+=(boss.st===2?boss.ty:dy/d)*sp*dt;boss.phase+=dt;boss.hit=Math.max(0,boss.hit-dt);boss.attack-=dt;if(d<boss.r+hero.r+5&&invuln<=0){hero.hp-=(divine?.effect==='shield'?4:boss.st===2?70:25)*dt;shake=3}if(boss.attack<=0){boss.attack=boss.pattern==='ten'?3.3-boss.ph*.8:2.5;for(let i=0;i<(boss.pattern==='ten'?12+boss.ph*4:8);i++){let a=i*TAU/(boss.pattern==='ten'?12+boss.ph*4:8);shots.push({x:boss.x,y:boss.y,vx:Math.cos(a)*170,vy:Math.sin(a)*170,r:8,life:3,damage:boss.pattern==='ten'?8:10,color:'#ff7c72',kind:'enemy',hit:[]})}burst(boss.x,boss.y,'#ff8b74',10,120)}}
- for(const s of [...shots]){if((s.kind==='serpent'||s.kind==='narayana'||s.seek)&&(!s.delay||(s.delay-=dt)<=0)){let t=asuras.reduce((m,e)=>!m||dist(s,e)<dist(s,m)?e:m,null)||boss;if(t){let a=Math.atan2(t.y-s.y,t.x-s.x),cur=Math.atan2(s.vy,s.vx),df=Math.atan2(Math.sin(a-cur),Math.cos(a-cur)),n=cur+clamp(df,-(s.turn||5)*dt,(s.turn||5)*dt),sp=Math.hypot(s.vx,s.vy);s.vx=Math.cos(n)*sp;s.vy=Math.sin(n)*sp}if(Math.random()<.6)burst(s.x,s.y,s.color,1,25)}(s.tr||(s.tr=[])).push({x:s.x,y:s.y});if(s.tr.length>8)s.tr.shift();s.x+=s.vx*dt;s.y+=s.vy*dt;s.life-=dt;if(s.kind==='enemy'){if(dist(s,hero)<hero.r+s.r&&invuln<=0){hero.hp-=s.damage*(divine?.effect==='shield'?.3:1);s.life=0;burst(s.x,s.y,'#ff8b74',8)}}else{for(const e of [...asuras])if(!s.hit.includes(e)&&dist(s,e)<s.r+e.r){s.hit.push(e);damageAsura(e,s.damage);if(s.kind==='water')e.slow=hero.waterTime||2;if(s.pierce>0)s.pierce--;else{s.life=0;castAstra(s);break}}if(boss&&s.life>0&&dist(s,boss)<s.r+boss.r){damageBoss(s.damage*(s.kind==='cosmic'?1.8:s.kind==='narayana'?2.2:1));s.life=0;if(s.kind==='cosmic')castAstra(s)}}if(s.life<=0)shots.splice(shots.indexOf(s),1)}
+ boss.x+=(boss.st===2?boss.tx:dx/d)*sp*dt;boss.y+=(boss.st===2?boss.ty:dy/d)*sp*dt;boss.phase+=dt;boss.hit=Math.max(0,boss.hit-dt);boss.attack-=dt;if(d<boss.r+_bt.r+5&&(_bt===hero?invuln<=0:_bt.down<=0)){const bd=(divine?.effect==='shield'?4:boss.st===2?70:25)*dt;if(_bt===hero)hero.hp-=bd;else mpHurt(_bt,bd);shake=3}if(boss.attack<=0){boss.attack=boss.pattern==='ten'?3.3-boss.ph*.8:2.5;for(let i=0;i<(boss.pattern==='ten'?12+boss.ph*4:8);i++){let a=i*TAU/(boss.pattern==='ten'?12+boss.ph*4:8);shots.push({x:boss.x,y:boss.y,vx:Math.cos(a)*170,vy:Math.sin(a)*170,r:8,life:3,damage:boss.pattern==='ten'?8:10,color:'#ff7c72',kind:'enemy',hit:[]})}burst(boss.x,boss.y,'#ff8b74',10,120)}}
+ for(const s of [...shots]){if((s.kind==='serpent'||s.kind==='narayana'||s.seek)&&(!s.delay||(s.delay-=dt)<=0)){let t=asuras.reduce((m,e)=>!m||dist(s,e)<dist(s,m)?e:m,null)||boss;if(t){let a=Math.atan2(t.y-s.y,t.x-s.x),cur=Math.atan2(s.vy,s.vx),df=Math.atan2(Math.sin(a-cur),Math.cos(a-cur)),n=cur+clamp(df,-(s.turn||5)*dt,(s.turn||5)*dt),sp=Math.hypot(s.vx,s.vy);s.vx=Math.cos(n)*sp;s.vy=Math.sin(n)*sp}if(Math.random()<.6)burst(s.x,s.y,s.color,1,25)}(s.tr||(s.tr=[])).push({x:s.x,y:s.y});if(s.tr.length>8)s.tr.shift();s.x+=s.vx*dt;s.y+=s.vy*dt;s.life-=dt;if(s.kind==='enemy'){if(dist(s,hero)<hero.r+s.r&&invuln<=0){hero.hp-=s.damage*(divine?.effect==='shield'?.3:1);s.life=0;burst(s.x,s.y,'#ff8b74',8)}else if(mp.p2&&mp.p2.down<=0&&dist(s,mp.p2)<mp.p2.r+s.r){mpHurt(mp.p2,s.damage);s.life=0;burst(s.x,s.y,'#ff8b74',8)}}else{for(const e of [...asuras])if(!s.hit.includes(e)&&dist(s,e)<s.r+e.r){s.hit.push(e);damageAsura(e,s.damage);if(s.kind==='p2'&&mp.mode==='online'&&mp.role==='guest')netSend({k:'hit',i:asuras.indexOf(e),d:s.damage});if(s.kind==='water')e.slow=hero.waterTime||2;if(s.pierce>0)s.pierce--;else{s.life=0;castAstra(s);break}}if(boss&&s.life>0&&dist(s,boss)<s.r+boss.r){damageBoss(s.damage*(s.kind==='cosmic'?1.8:s.kind==='narayana'?2.2:1));s.life=0;if(s.kind==='cosmic')castAstra(s)}}if(s.life<=0)shots.splice(shots.indexOf(s),1)}
  for(const al of [...allies]){al.t-=dt;al.cd-=dt;const px=al.x,py=al.y;let tg=null,m=1e9,bs=1e9;for(const e of asuras){const q=dist(al,e),sc=q*(e.archer?.7:e.brute?.85:1);if(sc<bs){bs=sc;m=q;tg=e}}if(boss&&(!tg||dist(al,boss)<m+150)){tg=boss;m=dist(al,boss)}
  let mv=(x,y,v)=>{let d=Math.hypot(x-al.x,y-al.y)||1;al.x+=(x-al.x)/d*v*dt;al.y+=(y-al.y)/d*v*dt;al.a=Math.atan2(y-al.y,x-al.x)};
  if(al.mode==='clone')cloneAI(al,dt);else if(al.mode==='bolt'){if(dist(al,hero)>110)mv(hero.x+60,hero.y-50,300);if(tg&&al.cd<=0&&m<900){al.cd=al.rate;al.atk=1;let px0=al.x,py0=al.y-70;const list=[tg];for(const e of asuras)if(e!==tg&&list.length<4&&dist(e,tg)<190)list.push(e);for(const e of list){bolts.push({x1:px0,y1:py0,x2:e.x,y2:e.y,life:.18});if(e===boss)damageBoss(al.dmg*1.5);else damageAsura(e,al.dmg);ring(e.x,e.y,al.color,50);burst(e.x,e.y,'#cfe0ff',8,150);px0=e.x;py0=e.y}shake=Math.max(shake,3);sound(1200,.08,'sawtooth',.03)}}else if(al.mode==='melee'){if(tg){if(m>al.ar*.55)mv(tg.x,tg.y,al.effect==='hanuman'?560:360);if(m<al.ar+tg.r&&al.cd<=0){al.cd=al.rate;al.atk=1;for(const e of [...asuras])if(dist(al,e)<al.ar+e.r)damageAsura(e,al.dmg*(al.effect==='durga'&&e.brute?1.6:1)*(al.exec&&e.hp<e.max*.4?9:1));if(boss&&dist(al,boss)<al.ar+boss.r)damageBoss(al.dmg*(al.effect==='durga'?1.8:al.exec?2:1));ring(al.x,al.y,al.color,al.ar);burst(al.x,al.y,al.color,10,200);shake=Math.max(shake,4);sound(150,.12,'square',.03)}}else if(dist(al,hero)>90)mv(hero.x,hero.y,300)}
@@ -1827,6 +2176,7 @@ function draw(){camUpdate();
  if(astras[astraIndex].kind==='narayana'&&!hero.mv){c.save();c.translate(hero.x,hero.y);c.rotate(elapsed*1.5);c.strokeStyle='#ffe28a';c.globalAlpha=.55;c.lineWidth=2;c.setLineDash([6,8]);c.beginPath();c.arc(0,0,36,0,TAU);c.stroke();c.restore()}
  // depth shadow under hero
 {const _sc=zScale(hero.y);c.fillStyle='#00000030';c.beginPath();c.ellipse(hero.x,hero.y+20,14*_sc,5*_sc,0,0,TAU);c.fill()}
+mpDrawPeers();
 heroKit(hero.x,hero.y,elapsed);drawHuman(hero.x,hero.y,hero.angle,1.55*zScale(hero.y)*(1+Math.sin(elapsed*3)*.015),(SKINS[skinIdx]||SKINS[0]).body,(SKINS[skinIdx]||SKINS[0]).trim,'hero',hero.mv?elapsed*1.3:0,Math.min(1,Math.max(0,hero.fire-(astras[astraIndex].rate/hero.rate-.12))*8));karna(hero.x,hero.y,hero.angle);
  // held astral staff / bow
  c.save();c.translate(hero.x+(Math.cos(hero.angle)>=0?11:-11)*1.3,hero.y-24*zScale(hero.y));c.rotate(hero.angle);c.scale(1.05,1.05);c.strokeStyle='#e0b84a';c.lineWidth=3;c.beginPath();c.arc(10,3,18,-1,1);c.stroke();c.lineWidth=1;c.strokeStyle='#fff3d0';c.beginPath();c.moveTo(19.7,-12);c.lineTo(8,3);c.lineTo(19.7,18);c.stroke();c.strokeStyle=astras[astraIndex].color;c.lineWidth=4;c.shadowBlur=18;c.shadowColor=astras[astraIndex].color;c.beginPath();c.moveTo(8,3);c.lineTo(31,3);c.stroke();c.fillStyle=astras[astraIndex].color;c.beginPath();c.arc(32,3,5,0,TAU);c.fill();c.restore();
@@ -1850,7 +2200,7 @@ heroKit(hero.x,hero.y,elapsed);drawHuman(hero.x,hero.y,hero.angle,1.55*zScale(he
  // mini map
  let sm=W<=760||H<=500,mw=sm?96:116,mh=sm?68:82,ox=W-mw-(sm?9:14),oy=sm?(H>500?116:66):H-mh-14;c.fillStyle='#100b18dd';c.fillRect(ox,oy,mw,mh);c.strokeStyle='#f1c77b88';c.strokeRect(ox,oy,mw,mh);c.fillStyle='#ffe0a0';c.fillRect(ox+hero.x/map.w*mw-2,oy+hero.y/map.h*mh-2,4,4);c.fillStyle='#ff7785';for(const e of asuras)c.fillRect(ox+e.x/map.w*mw-1,oy+e.y/map.h*mh-1,2,2);if(boss){c.fillStyle='#fff';c.fillRect(ox+boss.x/map.w*mw-3,oy+boss.y/map.h*mh-3,6,6)}c.fillStyle='#7dffc8';for(const n of civilians)if(!n.rescued)c.fillRect(ox+n.x/map.w*mw-1.5,oy+n.y/map.h*mh-1.5,3,3);c.fillStyle=tHp<tMax*.4?'#ff5a4a':'#ffd98a';c.fillRect(ox+map.temple.x/map.w*mw-2.5,oy+map.temple.y/map.h*mh-2.5,5,5);
 }
-function finish(){active=false;$('ultBtn').style.display='none';$('end').style.display='grid';$('endWave').textContent=wave;$('endKills').textContent=kills;$('endTime').textContent=clock(elapsed);let best=0;try{best=+localStorage.getItem('astraBest')||0;if(score>best){best=score;localStorage.setItem('astraBest',best)}}catch(e){best=Math.max(best,score)}
+function finish(){active=false;if(mp.on&&mp.mode==='online')netSend({k:'over',by:mp.role});$('ultBtn').style.display='none';$('end').style.display='grid';$('endWave').textContent=wave;$('endKills').textContent=kills;$('endTime').textContent=clock(elapsed);let best=0;try{best=+localStorage.getItem('astraBest')||0;if(score>best){best=score;localStorage.setItem('astraBest',best)}}catch(e){best=Math.max(best,score)}
  runBestScore=Math.max(runBestScore,score);
  try{const hs=JSON.parse(localStorage.getItem('astraHighScores')||'[]');hs.push({w:wave,s:score,t:elapsed});hs.sort((a,b)=>b.s-a.s);localStorage.setItem('astraHighScores',JSON.stringify(hs.slice(0,10)))}catch(e){}$('endText').textContent='SCORE '+score+' · BEST '+best+(tHp<=0?'. THE TEMPLE FELL. You held the district for ':'. You defended the temple district for ')+clock(elapsed)+', defeated '+kills+' Asuras and rescued '+saved+' citizens ('+lost+' lost, '+lostS+' rishis lost). The chronicles will remember this stand.';$('endTitle').innerHTML=wave>=6?'THE CITY <span>ENDURES</span>':'THE BATTLE <span>CONTINUES</span>'}
 function loop(t){const raw=Math.min((t-last)||16,100);fpsT=fpsT*.93+raw*.07;liteT+=raw/1000;
@@ -2401,6 +2751,33 @@ function openRec(){
  if(hist.length)$('histList').innerHTML+='<div style="margin-top:8px;opacity:.75">'+hist.slice(-8).reverse().map(function(h){return '<div>'+h.k+' · wave '+h.w+'</div>'}).join('')+'</div>';
  $('records').style.display='grid';
 }
+$('mpBtn').onclick=function(){$('mpOv').style.display='grid';netSay('Choose same-screen or internet play')};
+$('mpClose').onclick=function(){$('mpOv').style.display='none'};
+$('mpCouch').onclick=function(){
+ if(!active){toast('START A RUN FIRST, THEN ADD PLAYER 2');$('mpOv').style.display='none';return}
+ startCouch();$('mpOv').style.display='none';
+};
+$('mpHost').onclick=function(){
+ hostOffer().then(function(){
+   if(!active)toast('START A RUN, THEN SHARE THE CODE');
+ }).catch(function(e){netSay('Could not build an invite: '+(e&&e.message||e))});
+};
+$('mpGuest').onclick=function(){
+ const code=$('mpCode').value.trim();
+ if(!code){netSay('Paste your friend\'s invite code first');return}
+ guestAnswer(code).catch(function(e){netSay('That code did not parse: '+(e&&e.message||e))});
+};
+$('mpUse').onclick=function(){
+ const code=$('mpCode').value.trim();
+ if(!mp.peer&&!pc)return netSay('Host a game first');
+ hostAccept(code).catch(function(e){netSay('Reply rejected: '+(e&&e.message||e))});
+};
+$('mpCopy').onclick=function(){
+ const el=$('mpCode');el.select();
+ try{if(navigator.clipboard)navigator.clipboard.writeText(el.value)}catch(e){}
+ document.execCommand&&document.execCommand('copy');
+ netSay('Code copied');
+};
 $('recBtn').onclick=openRec;$('recClose').onclick=function(){$('records').style.display='none'};
 $('recWipe').onclick=function(){if(!confirm('Erase all trophies, high scores and history?'))return;
  try{localStorage.removeItem('astraHighScores');localStorage.removeItem('astraHistory');localStorage.removeItem('astraTrophies');localStorage.removeItem('astraBest')}catch(e){}
