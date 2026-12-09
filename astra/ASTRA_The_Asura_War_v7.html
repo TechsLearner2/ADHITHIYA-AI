@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><text y='52' font-size='52'>🏹</text></svg>">
 <meta name="theme-color" content="#100b18">
-<title>ASTRA: The Asura War v8.1 — Storyboard</title>
+<title>ASTRA: The Asura War v9.0 — Cinematic</title>
 <style>
 :root{--gold:#ffd27b;--cyan:#82eaff;--violet:#c3a0ff;--red:#ff7182;--bg:#100b18;--pad:clamp(112px,31vw,150px)}
 *{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:var(--bg);color:#fff;font-family:system-ui,Segoe UI,Arial,sans-serif;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
@@ -300,6 +300,24 @@ body.lefty #leftPad{left:auto!important;right:14px!important}body.lefty #rightPa
 #battleLog{position:fixed;bottom:calc(var(--pad)+10px);left:50%;transform:translateX(-50%);max-width:60vw;font-size:9px;color:#b7a78e;text-align:center;pointer-events:none;z-index:2}
 
 /* ===== PREMIUM START MENU ===== */
+
+/* ===== v9.0 CINEMATIC GRADE =====
+   vignette + warm highlight roll-off, drawn by the compositor instead of the
+   canvas: a full-screen radial gradient on the 2D context cost a blit a frame */
+#fxGrade{position:fixed;inset:0;pointer-events:none;z-index:6;
+ background:
+  radial-gradient(ellipse 72% 62% at 50% 47%, rgba(0,0,0,0) 0%, rgba(6,4,12,.16) 62%, rgba(4,2,9,.52) 100%),
+  radial-gradient(ellipse 90% 80% at 50% 45%, rgba(255,180,106,.05), rgba(255,180,106,.05))}
+body.fxoff #fxGrade{display:none}
+
+/* ===== v9.0 HUD LEGIBILITY ===== */
+#hud .top{background:linear-gradient(180deg,#05030ad9,#05030a55 62%,transparent);
+  padding:2px 0 14px;pointer-events:none}
+#hud .brand{filter:drop-shadow(0 2px 10px #000b)}
+#objective{background:#0b0714c4;border:1px solid #ffffff10;backdrop-filter:blur(2px)}
+#bottom{background:linear-gradient(180deg,transparent,#05030ad4 34%);padding-top:18px}
+#weaponBar{padding:6px 10px;border-radius:14px;background:#0b0714b8;border:1px solid #ffffff0f}
+#help{background:#0b0714a8;border-radius:20px;padding:5px 12px}
 /* ===== v8.1 START MENU REDESIGN ===== */
 #menu .panel{
   background:linear-gradient(168deg,#170f22f2 0%,#0d0916f7 46%,#150c14f7 100%);
@@ -476,6 +494,7 @@ body.lefty #leftPad{left:auto!important;right:14px!important}body.lefty #rightPa
 </head>
 <body>
 <canvas id="world"></canvas>
+<div id="fxGrade" aria-hidden="true"></div>
 <div id="hud">
  <div class="top"><div class="brand">ASTRA <small>THE ASURA WAR · BHARATAKSHETRA</small></div><div class="stats">
  <div class="stat"><label>WAVE</label><b id="wave">01</b></div><div class="stat"><label>TIME</label><b id="time">00:00</b></div><div class="stat"><label>ASURA FALLEN</label><b id="kills">0</b></div><div class="stat"><label>ASTRA</label><b id="astraName">AGNI</b></div></div></div>
@@ -621,9 +640,9 @@ body.lefty #leftPad{left:auto!important;right:14px!important}body.lefty #rightPa
 </div></div>
 <button id="ultBtn" class="weapon">ULTIMATE</button>
 <div id="story"><div id="sArt"></div><button id="sSkip" class="weapon">SKIP ▸▸</button><div id="sCard"></div><div id="sBox"><div id="sT"></div><div id="sL"></div><div id="sHint">tap to continue</div></div></div>
-<div class="overlay" id="pauseOv" style="display:none"><div class="panel" style="text-align:center"><h2>PAUSED</h2><p><button class="weapon" id="autoBtn"></button> <button class="weapon" id="hapBtn"></button></p><p><button class="weapon" id="musBtn"></button> <button class="weapon" id="mantBtn"></button></p><p>MUSIC VOLUME<br><input id="volR" type="range" min="0" max="100" value="100" style="width:70%"></p><p><button class="weapon" id="lefBtn"></button> <button class="weapon" id="perfBtn"></button> <button class="weapon" id="fsBtn">FULLSCREEN</button></p>
+<div class="overlay" id="pauseOv" style="display:none"><div class="panel" style="text-align:center"><h2>PAUSED</h2><p><button class="weapon" id="autoBtn"></button> <button class="weapon" id="hapBtn"></button></p><p><button class="weapon" id="musBtn"></button> <button class="weapon" id="mantBtn"></button> <button class="weapon" id="fxBtn"></button></p><p>MUSIC VOLUME<br><input id="volR" type="range" min="0" max="100" value="100" style="width:70%"></p><p><button class="weapon" id="lefBtn"></button> <button class="weapon" id="perfBtn"></button> <button class="weapon" id="fsBtn">FULLSCREEN</button></p>
 <p><button class="weapon" id="howPause">HOW TO PLAY</button> <button class="weapon" id="resumeBtn">RESUME</button></p><small>P / Esc also pauses</small></div></div>
-<div id="howto" class="overlay"><div class="panel" id="howPanel"><div class="kicker">ASTRA · THE ASURA WAR · v8.1</div><h2>HOW TO PLAY</h2><div class="htabs" id="howTabs"></div><div id="howBody"></div><div class="hfoot"><button id="howTour">▶ GUIDED TOUR</button><button id="howClose" class="weapon" style="padding:12px 18px;font-size:11px">CLOSE</button></div></div></div>
+<div id="howto" class="overlay"><div class="panel" id="howPanel"><div class="kicker">ASTRA · THE ASURA WAR · v9.0</div><h2>HOW TO PLAY</h2><div class="htabs" id="howTabs"></div><div id="howBody"></div><div class="hfoot"><button id="howTour">▶ GUIDED TOUR</button><button id="howClose" class="weapon" style="padding:12px 18px;font-size:11px">CLOSE</button></div></div></div>
 <div id="coach"><div id="cSpot"></div><div id="cTip"><h3 id="cT"></h3><p id="cX"></p><div class="cb"><button id="cBack" class="weapon">◂ BACK</button><small id="cN"></small><button id="cNext">NEXT ▸</button></div><div style="text-align:center;margin-top:8px"><button id="cSkip" class="weapon" style="font-size:9px;padding:5px 10px">SKIP TOUR</button></div></div></div>
 <div id="mantra"><div class="mdl"></div><div class="mdl b"></div><div class="mw"><div class="mk" id="mGod"></div><div class="md" id="mDev"></div><div class="mr" id="mRom"></div><div class="mm" id="mMean"></div><div class="mbar"><i id="mFill"></i></div><div class="ms" id="mSkip">TAP TO CONTINUE</div></div></div>
 <div id="mobile" style="display:none"><button id="pauseBtn" class="weapon">II</button><div class="pad" id="leftPad"><div class="knob"></div></div><div class="pad" id="rightPad"><div class="knob"></div></div><button id="dashBtn">DASH</button><button id="divineBtn">DIVINE AID</button></div>
@@ -666,7 +685,7 @@ function detectDevice(){
   pad:(navigator.getGamepads&&[...(navigator.getGamepads()||[])].some(g=>g&&g.connected)),
   mac:/Mac|iPhone|iPad/i.test(ua),win:/Windows/i.test(ua),linux:/Linux/i.test(ua)&&!/Android/i.test(ua)};
 }
-let hitStop=0,hitStopCd=0,combo=0,comboT=0,helpFaded=false,troT=1;
+let hitStop=0,hitStopCd=0,combo=0,comboT=0,helpFaded=false,troT=1,slowRun=0,fastRun=0,lastQChange=-9;
 const rand=(a,b)=>a+Math.random()*(b-a),clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y),TAU=Math.PI*2;
 const map={w:3000,h:2200,temple:{x:1500,y:1100,r:205}};
 let hero,asuras=[],shots=[],effects=[],sparks=[],civilians=[],buildings=[],keys={},mouse={x:W/2,y:H/2,down:false,active:false},pendingUp=0,texts=[],pickups=[],embers=[],flash=0,hpPrev=120,vibT=0,autoAim=true,device=detectDevice(),haptics=true,cityCache=null,terrainCache=null,rings=[],ghosts=[],allies=[],move={x:0,y:0},aim={x:0,y:0},camera={x:1500,y:1100},elapsed=0,wave=1,kills=0,score=0,xp=0,xpNeed=5,spawn=0,boss=null,divineCharge=100,divineCooldown=0,divine=null,toastT=0,shake=0,invuln=0,astraIndex=0,gameTime=0,audio=null,ritual=null,novas=[],gold=0,saved=0,lost=0,saints=[],tHp=800,tMax=800,tAtk=0,tToast=0,lostS=0,tension=0,guruAura=0,runBestScore=0,diffMul=1,diffMode='normal',bossBanned={},synergySeen={},
@@ -1343,6 +1362,211 @@ function netTick(dt){
  }
 }
 
+/* =====================================================================
+   THE CINEMATIC PASS  (v9.0)
+   Everything below runs ONCE per frame in screen space, after the world has
+   been drawn. Bloom is deliberately done at quarter resolution: a full-size
+   blur measured 34 ms/frame, which would have destroyed the frame rate, while
+   the downsampled version is under a millisecond and looks the same.
+   ===================================================================== */
+let fxQ=null,fxB=null,fxD=null,fxCol=null,fxColKey='',fxPX=0,fxPY=0,fxShake=0,fxSparks=[],fxDT=.016,fxLast=0;
+function fxCanvas(w,h){
+ const o=document.createElement('canvas');o.width=Math.max(1,w|0);o.height=Math.max(1,h|0);
+ return o;
+}
+function fxRand(n){const x=Math.sin(n*127.1)*43758.5453;return x-Math.floor(x)}
+function ensureFX(){
+ const w2=(W/4)|0,h2=(H/4)|0;
+ if(!fxQ){fxQ=fxCanvas(w2,h2);fxB=fxCanvas(w2,h2);fxD=fxCanvas(w2,h2)}
+ // assigning width/height reallocates and clears the backing store even when
+ // the value is unchanged -- that cost 10 ms a frame until it was guarded
+ if(fxQ.width!==w2||fxQ.height!==h2){
+   for(const o of [fxQ,fxB,fxD]){o.width=w2;o.height=h2}
+ }
+}
+/* --- bloom: bright-pass at 1/4 res, blur, add back --- */
+let fxGlowTick=0;
+function fxBloom(strength){
+ if(!strength)return;
+ const q=fxQ.getContext('2d'),bl=fxB.getContext('2d'),dn=fxD.getContext('2d');
+ // Reading a 2560x1440 backing store costs ~10 ms no matter how it is
+ // sampled -- it forces a pipeline sync. A blurred halo tolerates lag, so the
+ // glow is rebuilt every third frame and reused in between.
+ if((fxGlowTick++%3)===0){
+  q.setTransform(1,0,0,1,0,0);
+  q.globalCompositeOperation='copy';
+  q.drawImage(canvas,0,0,fxQ.width,fxQ.height);
+  // exact bright pass. a self-multiply pass was cheaper to write but only
+  // reaches x^4, so pale stone roofs survived and hazed the whole scene; the
+  // 1/4-res buffer is small enough to threshold per-pixel every third frame.
+  try{
+    const im=q.getImageData(0,0,fxQ.width,fxQ.height),d=im.data;
+    for(let i=0;i<d.length;i+=4){
+      const l=d[i]*.2126+d[i+1]*.7152+d[i+2]*.0722;
+      // luminance alone is not enough: pale stone walls are brighter than most
+      // of the fires, so they blew out white. Firelight is *warm*, so weight the
+      // mask by how far red runs ahead of blue.
+      const warm=Math.min(1,Math.max(0,(d[i]-d[i+2]-24)/110));
+      const k=(l<150?0:Math.min(1,(l-150)/80))*(0.10+0.90*warm);
+      if(k<0.02){d[i+3]=0}
+      else{d[i]*=k;d[i+1]*=k;d[i+2]*=k}
+    }
+    q.putImageData(im,0,0);
+  }catch(e){}
+  q.globalCompositeOperation='source-over';
+  bl.setTransform(1,0,0,1,0,0);
+  bl.globalCompositeOperation='copy';
+  bl.filter='blur(1.8px)';
+  bl.drawImage(fxQ,0,0);
+  bl.filter='none';
+  dn.setTransform(1,0,0,1,0,0);
+  dn.globalCompositeOperation='copy';
+  dn.filter='blur(5.5px)';
+  dn.drawImage(fxQ,0,0);
+  dn.filter='none';
+  dn.globalCompositeOperation='lighter';
+  dn.globalAlpha=.78;
+  dn.drawImage(fxB,0,0);
+  dn.globalAlpha=1;dn.globalCompositeOperation='source-over';
+ }
+ c.save();
+ c.setTransform(D,0,0,D,0,0);
+ c.globalCompositeOperation='lighter';
+ c.globalAlpha=clamp(strength*.85,0,1);
+ c.drawImage(fxD,0,0,W,H);
+ c.globalAlpha=1;c.globalCompositeOperation='source-over';
+ c.restore();
+}
+
+/* --- dash streak: drawn in world space behind the hero, so it costs a few
+   strokes instead of a full-screen composite (that measured 9 ms/frame) --- */
+let fxStreak=[],fxSX=0,fxSY=0;
+function fxTrail(amount){
+ if(!hero)return;
+ fxStreak.push({x:hero.x,y:hero.y,a:amount>0?amount*2.6:0});
+ if(fxStreak.length>7)fxStreak.shift();
+}
+function fxDrawStreak(){
+ if(!fxOn||fxStreak.length<2)return;
+ for(let i=0;i<fxStreak.length-1;i++){
+   const p0=fxStreak[i],p1=fxStreak[i+1];
+   const k=p0.a*((i+1)/fxStreak.length);
+   if(k<=0.004)continue;
+   c.globalCompositeOperation='lighter';
+   c.strokeStyle='rgba(255,224,160,'+k.toFixed(3)+')';
+   c.lineWidth=13*(i+1)/fxStreak.length;
+   c.lineCap='round';
+   c.beginPath();c.moveTo(p0.x,p0.y-14);c.lineTo(p1.x,p1.y-14);c.stroke();
+ }
+ c.globalCompositeOperation='source-over';
+}
+/* fxFrame decides what the moment deserves; the governor can switch it all off */
+let fxOn=(()=>{try{return localStorage.getItem('astraFx')!=='0'}catch(e){return true}})();
+try{localStorage.getItem('astraFx')==='0'&&document.body.classList.add('fxoff')}catch(e){}
+function fxFrame(){
+ // frame delta measured here: the loop's own dt is local to the loop
+ const _now=performance.now();
+ fxDT=fxLast?Math.min(.05,Math.max(.001,(_now-fxLast)/1000)):.016;
+ fxLast=_now;
+ fxShake=Math.max(0,fxShake-fxDT*9);
+ for(let i=fxSparks.length-1;i>=0;i--){fxSparks[i].t-=fxDT;if(fxSparks[i].t<=0)fxSparks.splice(i,1)}
+ if(!fxOn||qtier>=2)return;                    // low-end machines keep the plain look
+ if(!fxQ)ensureFX();
+ if(!fxQ)return;
+ const tensionNow=clamp(tension,0,1);
+ const dashPower=hero?clamp((hero.speed-305)/170,0,1):0;
+ const heat=clamp(tensionNow*.55+(boss?dashPower*.5:.15*dashPower),0,1);
+
+ // 1. motion trail — only when something is actually moving fast
+ const spd=hero?clamp((Math.hypot(hero.x-fxPX,hero.y-fxPY))/Math.max(.001,fxDT),0,900):0;
+ fxPX=hero?hero.x:0;fxPY=hero?hero.y:0;
+ fxTrail(spd>330?clamp((spd-330)/1100*.26,0,.20):0);
+
+ // 2. speed lines while dashing
+ fxSpeedLines(dashPower);
+
+ // 3. bloom, strength rises with on-screen action
+ fxBloom(clamp(.55+heat*.75+.25*(1-asuras.length/14),.35,1.35));
+
+ // 4. final grade on top
+ fxGrade();
+}
+/* =====================================================================
+   KAVACHA-CHAKRA — the fire-wheel behind the player.
+   Karna was born with a wheel of blades; this one grows with your chain, so
+   skill is visible at a glance instead of hidden in a HUD counter.
+   ===================================================================== */
+function fxChakra(){
+ if(!hero||!fxOn)return;
+ const ch=Math.min(combo,30);
+ if(ch<2)return;
+ const power=Math.min(1,ch/18);
+ const R=50+ch*2.2;
+ c.save();
+ c.translate(hero.x,hero.y-6);
+ c.scale(1,INV);                       // the wheel stands upright out of the ground
+ const spin=elapsed*(.5+power*2.2);
+ c.shadowBlur=14+power*18;c.shadowColor='#ff9a3c';
+ // outer faint sweep
+ c.globalCompositeOperation='lighter';
+ const g=c.createRadialGradient(0,0,R*.40,0,0,R*1.30);
+ g.addColorStop(0,'rgba(255,150,60,0)');
+ g.addColorStop(.50,'rgba(255,168,84,'+(.20+.30*power)+')');
+ g.addColorStop(.78,'rgba(255,120,50,'+(.10+.16*power)+')');
+ g.addColorStop(1,'rgba(255,90,40,0)');
+ c.fillStyle=g;c.beginPath();c.arc(0,0,R*1.30,0,TAU);c.fill();
+ // blades: more of them as the chain climbs
+ const blades=3+Math.round(power*9);
+ for(let i=0;i<blades;i++){
+   const a=spin+i*TAU/blades;
+   c.save();c.rotate(a);
+   c.globalAlpha=.62+.34*power;
+   c.strokeStyle=i%2?'#fff0c4':'#ff9a44';
+   c.lineWidth=3.4+power*3.2;
+   c.beginPath();
+   c.moveTo(R*.48,0);
+   c.quadraticCurveTo(R*.78,-R*.30,R*1.06,0);
+   c.stroke();
+   c.restore();
+ }
+ // rim
+ c.globalAlpha=.80+.20*power;
+ c.strokeStyle='#ffe8bb';c.lineWidth=3.4;
+ c.beginPath();c.arc(0,0,R,0,TAU);c.stroke();
+ c.globalAlpha=.45+.40*power;c.lineWidth=1.6;
+ c.beginPath();c.arc(0,0,R*.78,0,TAU);c.stroke();
+ c.globalAlpha=1;c.globalCompositeOperation='source-over';
+ c.restore();
+}
+
+/* --- vignette + grain: the two things that make a flat render feel shot --- */
+function fxGrade(){
+ // the vignette and warm roll-off live in CSS (#fxGrade): the compositor draws
+ // them for free, where a full-screen canvas gradient cost a blit every frame.
+ // this hook stays so fxFrame's order of operations keeps reading top to bottom.
+}
+
+/* --- speed lines: they draw attention to where you are going --- */
+function fxSpeedLines(power){
+ if(power<=0)return;
+ c.save();c.setTransform(D,0,0,D,0,0);
+ const cx=W/2,cy=H*.52;
+ const n=Math.min(26,8+Math.round(power*22));
+ c.lineCap='round';
+ for(let i=0;i<n;i++){
+   const a=fxRand(i*1.7+Math.floor(elapsed*14)*.31)*TAU;
+   const r0=Math.min(W,H)*(.30+fxRand(i*3.1)*.30);
+   const len=Math.min(W,H)*(.04+.09*fxRand(i*5.3))*power;
+   c.strokeStyle='rgba(255,240,214,'+(.05+.12*fxRand(i*7.7)*power)+')';
+   c.lineWidth=1+fxRand(i*9.1)*1.6;
+   c.beginPath();
+   c.moveTo(cx+Math.cos(a)*r0,cy+Math.sin(a)*r0);
+   c.lineTo(cx+Math.cos(a)*(r0+len),cy+Math.sin(a)*(r0+len));
+   c.stroke();
+ }
+ c.restore();
+}
+
 function reset(){runBosses=0;runSlain=[];rushCd=0;combo=0;comboT=0;try{mode=localStorage.getItem('astraMode')||mode}catch(e){}applyMode();astras.forEach((a,i)=>{a.damage=BASE[i].d;a.rate=BASE[i].r});gods.forEach((g,i)=>g.duration=GD[i]);BN={};lastOffer=[];
  if(mp.on&&mp.mode==='online'&&mapSeed)seedMap(mapSeed);else makeCity();
  hero={x:map.temple.x,y:map.temple.y+70,r:15,hp:140,maxHp:140,speed:305,angle:-Math.PI/2,fire:0,dashCd:0,power:1,rate:1,range:650,level:1,shield:0,healAura:0};
@@ -1464,7 +1688,8 @@ function fire(){
  for(let i=0;i<count;i++){let spread=(i-(count-1)/2)*.12;let q=ang+spread;shots.push({x:hero.x+Math.cos(q)*20,y:hero.y+Math.sin(q)*20,vx:Math.cos(q)*a.speed,vy:Math.sin(q)*a.speed,r:(a.kind==='cosmic'?10:6)*(a.rMul||1),rm:a.rMul||1,life:1.5,damage:a.damage*hero.power*boost,color:a.color,kind:a.kind,pierce:a.kind==='wind'&&hero.pierce?2:0,hit:[]})}
  hero.fire=a.rate/(hero.rate*(divine&&divine.effect==='surya'?1.4:1));ring(hero.x+Math.cos(ang)*28,hero.y+Math.sin(ang)*28,a.color,22);sound(a.kind==='lightning'?740:a.kind==='fire'?260:500,.07,a.kind==='fire'?'sawtooth':'triangle',.025);
 }
-function damageAsura(e,dmg){if(!e||!asuras.includes(e))return;if(hero.crit&&Math.random()<hero.crit){dmg*=2.5;texts.length<40&&texts.push({x:e.x,y:e.y-34,t:'CRIT',life:.6})}if(e.armor)dmg*=1-e.armor;e.hp-=dmg;e.hit=.2;if(dmg>=2&&hitStopCd<=0){hitStop=Math.min(.05,hitStop+.03);hitStopCd=.13}texts.length<40&&texts.push({x:e.x+rand(-8,8),y:e.y-20,t:Math.max(1,Math.round(dmg)),life:.7});burst(e.x,e.y,e.brute?'#ff9a66':'#ffbd89',4,90);if(e.hp<=0){ghosts.push({x:e.x,y:e.y,a:Math.atan2(hero.y-e.y,hero.x-e.x),b:e.brute,life:.35});asuras.splice(asuras.indexOf(e),1);kills++;combo++;comboT=3.2;shake=Math.min(9,shake+2.2);score+=(e.brute?40:e.archer?30:20)*Math.min(6,1+combo*.1);xp+=hero.xpMul||1;if(hero.leech)hero.hp=Math.min(hero.maxHp,hero.hp+hero.leech);if(Math.random()<(e.brute?.3:.06))pickups.push({x:e.x,y:e.y,life:15});divineCharge=Math.min(100,divineCharge+2.5);burst(e.x,e.y,'#ffb66e',16);if(xp>=xpNeed){xp-=xpNeed;levelUp()}}}
+function damageAsura(e,dmg){if(!e||!asuras.includes(e))return;if(hero.crit&&Math.random()<hero.crit){dmg*=2.5;texts.length<40&&texts.push({x:e.x,y:e.y-34,t:'CRIT',life:.6})}if(e.armor)dmg*=1-e.armor;e.hp-=dmg;e.hit=.2;
+ if(dmg>=3){fxShake=Math.max(fxShake,Math.min(2.4,dmg*.12));fxSparks.push({x:e.x,y:e.y-14,n:1+Math.min(4,dmg|0),t:.22})}if(dmg>=2&&hitStopCd<=0){hitStop=Math.min(.05,hitStop+.03);hitStopCd=.13}texts.length<40&&texts.push({x:e.x+rand(-8,8),y:e.y-20,t:Math.max(1,Math.round(dmg)),life:.7});burst(e.x,e.y,e.brute?'#ff9a66':'#ffbd89',4,90);if(e.hp<=0){ghosts.push({x:e.x,y:e.y,a:Math.atan2(hero.y-e.y,hero.x-e.x),b:e.brute,life:.35});asuras.splice(asuras.indexOf(e),1);kills++;combo++;comboT=3.2;shake=Math.min(9,shake+2.2);score+=(e.brute?40:e.archer?30:20)*Math.min(6,1+combo*.1);xp+=hero.xpMul||1;if(hero.leech)hero.hp=Math.min(hero.maxHp,hero.hp+hero.leech);if(Math.random()<(e.brute?.3:.06))pickups.push({x:e.x,y:e.y,life:15});divineCharge=Math.min(100,divineCharge+2.5);burst(e.x,e.y,'#ffb66e',16);if(xp>=xpNeed){xp-=xpNeed;levelUp()}}}
 
 const BOSS_BANTER={'TATAKA':['You cannot outrun poison.','My children hunger!'],
  'KHARA':['Your arrows annoy me, insect!','The Dandaka army does not fall to you!'],
@@ -1614,7 +1839,7 @@ function updateHud(){
   hpPrev=hero.hp}
  $('wave').textContent=mode==='rush'?('D'+(runBosses+1)):String(wave).padStart(2,'0');$('time').textContent=clock(elapsed);$('kills').textContent=kills;$('hpText').textContent=Math.ceil(hero.hp)+' / '+hero.maxHp;$('hpFill').style.width=hero.hp/hero.maxHp*100+'%';$('divFill').style.width=divineCharge+'%';$('divText').textContent=divine?divine.name+' '+Math.ceil(divine.time)+'s':divineCooldown>0?'COOLDOWN '+Math.ceil(divineCooldown)+'s':divineCharge>=100?'READY':Math.floor(divineCharge)+'%';$('xpText').textContent=Math.floor(xp)+' / '+xpNeed;$('xpFill').style.width=xp/xpNeed*100+'%';if(boss)$('bossFill').style.width=boss.hp/boss.max*100+'%';$('astraName')&&($('astraName').textContent=astras[astraIndex].short);$('obText').textContent='TEMPLE '+Math.ceil(tHp/tMax*100)+'% · RISHIS '+saints.length+' · SAVED '+saved+' · IN PERIL '+civilians.filter(n=>!n.rescued).length+' · LOST '+lost;
  $('objective').className=diffMode;}
-function clock(t){return String(Math.floor(t/60)).padStart(2,'0')+':'+String(Math.floor(t%60)).padStart(2,'0')}
+function clock(t){t=Math.max(0,t||0);return String(Math.floor(t/60)).padStart(2,'0')+':'+String(Math.floor(t%60)).padStart(2,'0')}
 function worldAt(x,y){const rx=(x-W/2)/ZOOM, ry=(y-H/2)/(ZOOM*TILT);
  return {x:camera.x+(camTx*rx+camSx*ry), y:camera.y+(camTy*rx+camSy*ry)}}
 
@@ -2270,7 +2495,9 @@ function drawParallaxBG(){
 function upText(x,y,fn){if(!camYaw){fn();return}c.save();c.translate(x,y);c.rotate(camYaw);c.translate(-x,-y);try{fn()}finally{c.restore()}}
 function draw(){camUpdate();
  c.clearRect(0,0,W,H);if(!hero){c.fillStyle='#100b18';c.fillRect(0,0,W,H);return}
- c.save();if(shake>0)c.translate(rand(-shake,shake),rand(-shake,shake));c.translate(W/2,H/2);c.scale(ZOOM,ZOOM*TILT);c.rotate(-camYaw);c.translate(-camera.x,-camera.y);if(!cityCache||cityCache.v!==vi())buildCache();c.drawImage(cityCache,0,0,map.w,map.h);drawProps();
+ c.save();if(shake>0)c.translate(rand(-shake,shake),rand(-shake,shake));
+ if(fxShake>0.02){c.translate(rand(-fxShake,fxShake),rand(-fxShake,fxShake))}
+ c.translate(W/2,H/2);c.scale(ZOOM,ZOOM*TILT);c.rotate(-camYaw);c.translate(-camera.x,-camera.y);if(!cityCache||cityCache.v!==vi())buildCache();c.drawImage(cityCache,0,0,map.w,map.h);drawProps();
  // 2.5D parallax: subtle background drift based on camera position
  const pOffX=Math.sin(elapsed*.12)*.3+(camera.x-W/2)*.002;
  const pOffY=Math.cos(elapsed*.10)*.2+(camera.y-H/2)*.002;
@@ -2313,6 +2540,8 @@ function draw(){camUpdate();
  // player aura and figure
  if(invuln>0||hero.shield>0){c.strokeStyle='#e9f5ff';c.lineWidth=3;c.beginPath();c.arc(hero.x,hero.y,28,0,TAU);c.stroke()}
  if(astras[astraIndex].kind==='narayana'&&!hero.mv){c.save();c.translate(hero.x,hero.y);c.rotate(elapsed*1.5);c.strokeStyle='#ffe28a';c.globalAlpha=.55;c.lineWidth=2;c.setLineDash([6,8]);c.beginPath();c.arc(0,0,36,0,TAU);c.stroke();c.restore()}
+ fxDrawStreak();
+ fxChakra();
  // depth shadow under hero
 {const _sc=zScale(hero.y);c.fillStyle='#00000030';c.beginPath();c.ellipse(hero.x,hero.y+20,14*_sc,5*_sc,0,0,TAU);c.fill()}
 mpDrawPeers();
@@ -2320,6 +2549,7 @@ heroKit(hero.x,hero.y,elapsed);drawHuman(hero.x,hero.y,hero.angle,1.55*zScale(he
  // held astral staff / bow
  c.save();c.translate(hero.x+(Math.cos(hero.angle)>=0?11:-11)*1.3,hero.y-24*zScale(hero.y));c.rotate(hero.angle);c.scale(1.05,1.05);c.strokeStyle='#e0b84a';c.lineWidth=3;c.beginPath();c.arc(10,3,18,-1,1);c.stroke();c.lineWidth=1;c.strokeStyle='#fff3d0';c.beginPath();c.moveTo(19.7,-12);c.lineTo(8,3);c.lineTo(19.7,18);c.stroke();c.strokeStyle=astras[astraIndex].color;c.lineWidth=4;c.shadowBlur=18;c.shadowColor=astras[astraIndex].color;c.beginPath();c.moveTo(8,3);c.lineTo(31,3);c.stroke();c.fillStyle=astras[astraIndex].color;c.beginPath();c.arc(32,3,5,0,TAU);c.fill();c.restore();
  c.restore();
+ fxFrame();
  /* --- atmospheric perspective: with a real depth axis, the far half of the screen
         hazes out toward the sky colour, which is what sells distance in 3D --- */
  if(!perf){const Vf=VIL[vi()];
@@ -2344,14 +2574,27 @@ function finish(){active=false;if(mp.on&&mp.mode==='online')netSend({k:'over',by
  try{const hs=JSON.parse(localStorage.getItem('astraHighScores')||'[]');hs.push({w:wave,s:score,t:elapsed});hs.sort((a,b)=>b.s-a.s);localStorage.setItem('astraHighScores',JSON.stringify(hs.slice(0,10)))}catch(e){}$('endText').textContent='SCORE '+score+' · BEST '+best+(tHp<=0?'. THE TEMPLE FELL. You held the district for ':'. You defended the temple district for ')+clock(elapsed)+', defeated '+kills+' Asuras and rescued '+saved+' citizens ('+lost+' lost, '+lostS+' rishis lost). The chronicles will remember this stand.';$('endTitle').innerHTML=wave>=6?'THE CITY <span>ENDURES</span>':'THE BATTLE <span>CONTINUES</span>'}
 function loop(t){const raw=Math.min((t-last)||16,100);fpsT=fpsT*.93+raw*.07;liteT+=raw/1000;
  // ==== adaptive quality governor: measure real ms/frame, degrade in stages ====
- qFrames++;qAcc+=raw;if(qFrames>=30){const avg=qAcc/qFrames;qFrames=0;qAcc=0;
+ qFrames++;qAcc+=raw;
+ if(qFrames>=30){
+  const avg=qAcc/qFrames;qFrames=0;qAcc=0;
+  // only trust this window once the run has settled; the first seconds are
+  // shader warm-up and texture upload and used to trip a permanent downgrade
+  const settled=elapsed>4&&elapsed-lastQChange>3;
   const prev=qtier;
-  if(avg>34&&qtier<2)qtier++;
-  else if(avg>22&&qtier<1)qtier++;
-  else if(avg<15.5&&qtier>0)qtier--;
-  if(qtier!==prev){if(qtier>=1&&!lite)lite=true;if(qtier>=1&&!perf)perf=true;resize()}}
- if(liteT>1.5&&active){liteT=0;if(fpsT>24&&!lite){lite=true;toast('SMOOTH MODE ON · FEWER EFFECTS');fpsT=16}if(fpsT>30&&!perf){perf=true;resize()}}
- let dt=Math.min((t-last)/1000||0,.033);last=t;try{if(active&&!paused&&!ritual){try{pollPad()}catch(e){}}update(dt);draw()}catch(err){console.error(err)}raf=requestAnimationFrame(loop)}
+  if(settled){
+   if(avg>40)slowRun++;else slowRun=Math.max(0,slowRun-1);
+   if(avg<15&&fastRun<6)fastRun++;else if(avg>=15)fastRun=0;
+   if(slowRun>=3&&qtier<2)qtier++;
+   else if(fastRun>=6&&qtier>0)qtier--;
+  }
+  if(qtier!==prev){lastQChange=elapsed;
+   if(qtier>=1&&!lite)lite=true;
+   if(qtier>=2&&!perf)perf=true;
+   if(qtier===0&&perf)perf=false;
+   resize()}
+ }
+ if(liteT>1.5&&active){liteT=0;if(elapsed>5){if(fpsT>24&&!lite){lite=true;toast('SMOOTH MODE ON · FEWER EFFECTS');fpsT=16}if(fpsT>30&&!perf){perf=true;resize()}}}
+ let dt=Math.min(Math.max((t-last)/1000,0)||0,.033);last=t;try{if(active&&!paused&&!ritual){try{pollPad()}catch(e){}}update(dt);draw()}catch(err){console.error(err)}raf=requestAnimationFrame(loop)}
 function start(){try{killMenu()}catch(e){}initAudio();startMusic();loadAud();navigator.wakeLock&&navigator.wakeLock.request('screen').catch(()=>{});try{if(TTS.ok){const u=new SpeechSynthesisUtterance(' ');u.volume=0;speechSynthesis.speak(u)}}catch(e){}reset();active=true;paused=false;$('menu').style.display='none';$('end').style.display='none';$('hud').style.display='block';$('mobile').style.display=(device.touch&&!device.pad)?'block':'none';{const hh=document.getElementById('help');if(hh)hh.style.display=$('mobile').style.display==='block'?'none':''}last=performance.now();if(!raf)raf=requestAnimationFrame(loop);
  /* the opening chapter: this was authored but nothing ever called it */
  setTimeout(()=>{try{story('v0')}catch(e){}},520);   // queued behind the coach tour if one starts
@@ -2459,7 +2702,7 @@ addEventListener('keydown',e=>{
 addEventListener('pointerup',e=>{if(e.pointerType==='mouse')mouse.down=false});
 function stick(id,cb){let el=$(id),k=el.querySelector('.knob'),on=false,cx=0,cy=0,R=56;function moveIt(e){let dx=e.clientX-cx,dy=e.clientY-cy,l=Math.hypot(dx,dy),m=Math.min(1,l/(R*.75));if(l){dx=dx/l*m;dy=dy/l*m}k.style.transform=`translate(${dx*R*.6}px,${dy*R*.6}px)`;cb(dx,dy)}el.addEventListener('pointerdown',e=>{e.preventDefault();on=true;el.setPointerCapture(e.pointerId);let r=el.getBoundingClientRect();R=r.width/2;cx=r.left+r.width/2;cy=r.top+r.height/2;moveIt(e)});el.addEventListener('pointermove',e=>{if(on){e.preventDefault();moveIt(e)}});function end(){on=false;k.style.transform='';cb(0,0)}el.addEventListener('pointerup',end);el.addEventListener('pointercancel',end)}
 stick('leftPad',(x,y)=>move={x,y});stick('rightPad',(x,y)=>{aim={x,y};if(Math.hypot(x,y)>.2)fire()});$('divineBtn').onclick=divineCall;const syncSet=()=>{const lg=$('lgName');if(lg){const sk=(SKINS[skinIdx]||SKINS[0]);lg.textContent=sk.n};
- $('autoBtn').textContent='AUTO-AIM: '+(autoAim?'ON':'OFF');$('hapBtn').textContent='HAPTICS: '+(haptics?'ON':'OFF');$('musBtn').textContent='MUSIC: '+(A.on?'ON':'OFF');$('mantBtn').textContent='SPOKEN MANTRA: '+(A.vo?'ON':'OFF')};
+ $('autoBtn').textContent='AUTO-AIM: '+(autoAim?'ON':'OFF');$('hapBtn').textContent='HAPTICS: '+(haptics?'ON':'OFF');$('musBtn').textContent='MUSIC: '+(A.on?'ON':'OFF');$('mantBtn').textContent='SPOKEN MANTRA: '+(A.vo?'ON':'OFF');const _fb=$('fxBtn');if(_fb)_fb.textContent='CINEMATIC FX: '+(fxOn?'ON':'OFF')};
 function togglePause(){if(!active||ritual||storyOn||coachOn||howOpen)return;if(!paused){paused=true;syncSet();syncQ();$('pauseOv').style.display='grid'}else if($('pauseOv').style.display==='grid'){paused=false;$('pauseOv').style.display='none'}}
 $('pauseBtn').addEventListener('pointerdown',e=>{e.preventDefault();togglePause()});$('resumeBtn').onclick=togglePause;$('ultBtn').addEventListener('pointerdown',e=>{e.preventDefault();ultimate()});
 const seen={},saveQ=()=>{try{localStorage.setItem('astraSet',JSON.stringify({vol,perf,lefty:document.body.classList.contains('lefty'),auto:autoAim,hap:haptics}))}catch(e){}};
@@ -2602,7 +2845,7 @@ function makeIcon(){const k=document.createElement('canvas');k.width=k.height=19
  try{const m=document.createElement('link');m.rel='manifest';m.href=URL.createObjectURL(new Blob([JSON.stringify({name:'ASTRA: The Asura War',short_name:'ASTRA',display:'fullscreen',background_color:'#0b0710',theme_color:'#0b0710',icons:[{src:u,sizes:'192x192',type:'image/png'}]})],{type:'application/manifest+json'}));document.head.appendChild(m)}catch(e){}}
 try{makeIcon()}catch(e){}
 syncQ();
-$('autoBtn').onclick=()=>{autoAim=!autoAim;syncSet()};$('hapBtn').onclick=()=>{haptics=!haptics;syncSet()};$('musBtn').onclick=()=>{A.on=!A.on;syncSet()};$('mantBtn').onclick=()=>{A.vo=!A.vo;syncSet()};$('mantra').addEventListener('pointerdown',()=>{if(ritual&&ritual.t>2.5)ritual.skip=true});$('dashBtn').addEventListener('pointerdown',e=>{e.preventDefault();dash()});
+$('autoBtn').onclick=()=>{autoAim=!autoAim;syncSet()};$('hapBtn').onclick=()=>{haptics=!haptics;syncSet()};$('musBtn').onclick=()=>{A.on=!A.on;syncSet()};$('mantBtn').onclick=()=>{A.vo=!A.vo;syncSet()};$('fxBtn').onclick=()=>{fxOn=!fxOn;try{localStorage.setItem('astraFx',fxOn?'1':'0')}catch(e){}document.body.classList.toggle('fxoff',!fxOn);syncSet()};$('mantra').addEventListener('pointerdown',()=>{if(ritual&&ritual.t>2.5)ritual.skip=true});$('dashBtn').addEventListener('pointerdown',e=>{e.preventDefault();dash()});
 document.addEventListener('visibilitychange',()=>{if(A.ctx)document.hidden?A.ctx.suspend():A.ctx.resume();if(document.hidden&&active)paused=true;else if(active&&$('upgrade').style.display!=='grid'&&$('codex').style.display!=='grid')paused=false});
 
 /* ===== MENU ANIMATION ENGINE — VOXEL BHARATAKSHETRA ===== */

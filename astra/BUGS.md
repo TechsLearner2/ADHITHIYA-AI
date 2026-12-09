@@ -273,3 +273,35 @@ Harness runs (jsdom, stubbed canvas + WebAudio, thousands of frames):
    style used (`(buffer, onError)`) is deprecated in favour of a promise.
 5. `stage` `#diffBadge`/`#battleLog` were designed `position:fixed`; after the markup fix they sit
    directly under `#hud` in the body, which is what the CSS expects.
+
+---
+
+## v9.0 cinematic pass — bugs found while building it
+
+These were **latent before v9.0**: the adaptive quality governor tripped on
+startup spikes and set `perf=true`, which returned from the effects frame
+before any of it ran. Once the governor was fixed, four real faults surfaced
+at once. All are fixed and verified in Chromium (1280x720, 0 page errors).
+
+| # | Bug | Cause | Fix |
+|---|-----|-------|-----|
+| 32 | Timer shows `-1:-1` from the first frame | `reset()` stamps `last=performance.now()`, but the loop's `t` is the rAF timestamp of a frame that may have *begun earlier*, so the first `dt` after a reset is negative. It rewound `elapsed`, which `clock()` then printed as `-1:-1`. Pre-existing in v8.1. | clamp `dt` to `>=0`, and clamp inside `clock()` so the HUD can never render a negative time |
+| 33 | `fxB` / `fxD` undefined — bloom buffers used but never declared | the declarations were lost when a duplicate `let` line was removed; unreachable while `perf` short-circuited the FX frame, so it stayed hidden | restored to the `fxQ` declaration |
+| 34 | Bloom hazed the entire scene; stone roofs blew out to white | the threshold was luminance-only at 118, far below the tan/sand roof values, and the pass was additive everywhere | per-pixel bright pass gated on **warmth** (`red - blue`) as well as luminance, so only firelight blooms; pale neutrals stay matte |
+| 35 | Effects cost 12 ms/frame | three separate faults: full-screen `getImageData` readback, `ensureFX()` reassigning canvas `width`/`height` every frame (always reallocates + clears), and an uncached full-screen vignette gradient | bright pass moved to the 1/4-res buffer on a 1-in-3 frame cadence, `ensureFX` size-guarded, vignette drawn by CSS (`#fxGrade`) instead of the 2D context |
+| 36 | Motion trail smeared the whole screen and cost 9 ms/frame | it composited a full-screen previous-frame snapshot with `globalAlpha` | replaced with a hero-local dash streak drawn in world space (7 segments, ~0.01 ms) |
+| 37 | "SMOOTH MODE ON · FEWER EFFECTS" toast fired on every launch | the instantaneous-fps guard ran during the first seconds of shader/texture warm-up, before anything had spawned | guard only evaluates after `elapsed > 5`; the sustained-average governor ignores the first 4 s |
+
+**Measured after the fixes.** Absolute frame times in this headless sandbox are
+unreliable — the same unmodified v8.1 build measured anywhere from 16.6 to
+27.1 ms/frame across runs depending on host load, so cross-run numbers must not
+be compared. The defensible figure is a **within-session** A/B: with the effects
+skipped in the same page, the canvas FX layer (bloom + speed lines + grade)
+accounts for roughly **6–8 ms/frame**. Budget after optimisation is bloom ~6.5
+ms (down from 12), speed lines ~0.01 ms, grade ~0.02 ms (CSS), dash streak
+~0.01 ms (down from 9).
+
+No page errors in story, endless or rush, and none across an 11-second boss
+fight. Players on weak hardware can turn the whole layer off from the pause menu
+(CINEMATIC FX: OFF, persisted to `localStorage`), and the quality governor
+drops it automatically at `qtier >= 2`.
