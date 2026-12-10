@@ -646,6 +646,7 @@ body.fxoff #fxGrade{display:none}
   <div class="menu-kicker">THE BATTLE RECORD</div>
   <h1 id="endTitle" class="end-title-big">THE CITY <span>ENDURES</span></h1>
   <div class="menu-sub" id="endText" style="margin-top:8px"></div>
+  <div id="endSave" style="display:none;margin-top:10px;padding:8px 10px;border:1px solid #c9a22744;border-radius:8px;background:#c9a22712;font-size:11px;letter-spacing:.06em;color:#ffe9a8"></div>
   <div class="menu-rule"></div>
   <div class="menu-features">
    <div class="mfeat"><b id="endWave">1</b> WAVES</div>
@@ -2059,6 +2060,22 @@ function acctPaint(){
  btn.style.opacity=btn.disabled?'.45':'1';
 }
 ACCT.on(acctPaint);
+/* the end screen must never overstate or understate what happened to the run */
+function paintEndSave(){
+ const es=document.getElementById('endSave');if(!es)return;
+ const set=function(txt,ok,warn){
+  es.style.display='block';
+  es.style.borderColor=ok?'#7ddc8a44':warn?'#e0554c44':'#c9a22744';
+  es.style.background=ok?'#7ddc8a12':warn?'#e0554c12':'#c9a22712';
+  es.style.color=ok?'#b6f0c0':warn?'#ffb3aa':'#ffe9a8';
+  es.textContent=txt;
+ };
+ if(ACCT.status!=='signed-in')return set('THIS RUN IS NOT SAVED · SIGN IN FROM RECORDS TO KEEP IT',false,false);
+ if(ACCT.synced)return set('SAVED TO YOUR ACCOUNT',true,false);
+ if(ACCT.pending)return set('SAVING TO YOUR ACCOUNT…',false,false);
+ return set('NOT SAVED · '+(ACCT.error||'SYNC FAILED'),false,true);
+}
+ACCT.on(function(){paintEndSave()});
 function checkTrophies(){
  if(!hero)return;const g={kills,wave,bk:prog.bk,combo,saved,hp:hero.hp,maxHp:hero.maxHp,mode,runBosses,civSaved:saved,slain:runSlain};
  for(const t of TROPHIES){if(!tro[t.id]&&t.c(g)){tro[t.id]=Date.now();savTro();
@@ -3198,7 +3215,10 @@ heroKit(hero.x,hero.y,elapsed);drawHuman(hero.x,hero.y,hero.angle,1.55*zScale(he
 }
 function finish(){active=false;if(mp.on&&mp.mode==='online')netSend({k:'over',by:mp.role});$('ultBtn').style.display='none';$('end').style.display='grid';$('endWave').textContent=wave;$('endKills').textContent=kills;$('endTime').textContent=clock(elapsed);let best=ACCT.data.best||0;if(score>best){best=score;ACCT.mutate(function(d){if(score>d.best)d.best=score})}
  runBestScore=Math.max(runBestScore,score);
- ACCT.mutate(function(d){d.highScores.push({w:wave,s:score,t:elapsed});d.highScores.sort((a,b)=>b.s-a.s);d.highScores=d.highScores.slice(0,10)});$('endText').textContent='SCORE '+score+' · BEST '+best+(tHp<=0?'. THE TEMPLE FELL. You held the district for ':'. You defended the temple district for ')+clock(elapsed)+', defeated '+kills+' Asuras and rescued '+saved+' citizens ('+lost+' lost, '+lostS+' rishis lost). The chronicles will remember this stand.';$('endTitle').innerHTML=wave>=6?'THE CITY <span>ENDURES</span>':'THE BATTLE <span>CONTINUES</span>'}
+ ACCT.mutate(function(d){d.highScores.push({w:wave,s:score,t:elapsed});d.highScores.sort((a,b)=>b.s-a.s);d.highScores=d.highScores.slice(0,10)});
+ /* never let a finished run disappear without saying so: with no account this
+    run lives in memory only and a reload will erase it */
+ paintEndSave();$('endText').textContent='SCORE '+score+' · BEST '+best+(tHp<=0?'. THE TEMPLE FELL. You held the district for ':'. You defended the temple district for ')+clock(elapsed)+', defeated '+kills+' Asuras and rescued '+saved+' citizens ('+lost+' lost, '+lostS+' rishis lost). The chronicles will remember this stand.';$('endTitle').innerHTML=wave>=6?'THE CITY <span>ENDURES</span>':'THE BATTLE <span>CONTINUES</span>'}
 function loop(t){const raw=Math.min((t-last)||16,100);fpsT=fpsT*.93+raw*.07;liteT+=raw/1000;
  // ==== adaptive quality governor: measure real ms/frame, degrade in stages ====
  qFrames++;qAcc+=raw;

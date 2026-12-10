@@ -447,3 +447,13 @@ progress does not persist across a reload. That is the requested design —
 meta progression was deleted from the device — but the previous build gave no
 warning, so a player could lose a good run and reasonably call it broken. See
 #66.
+
+| # | Bug | Cause | Fix |
+|---|-----|-------|-----|
+| 66 | A finished run vanished with no warning | meta progression was deliberately removed from the device, so with no account signed in the run exists only in memory. The end screen said nothing about it, which reasonably reads as "the game lost my score". | the end screen now shows one of four honest states, repainted live as the save settles: *THIS RUN IS NOT SAVED · SIGN IN FROM RECORDS TO KEEP IT*, *SAVING TO YOUR ACCOUNT…*, *SAVED TO YOUR ACCOUNT*, *NOT SAVED · <reason>*. |
+
+**Bug inside the fix:** the first version printed *NOT SAVED YET — SYNC FAILED*
+while the write was merely still in flight, because it collapsed "pending" and
+"failed" into one branch. Caught by testing the signed-in path rather than only
+the signed-out one. The three states are now distinct and verified: `signed OUT`,
+`signed IN (now)` → *SAVING…*, `signed IN (after the flush)` → *SAVED*.
