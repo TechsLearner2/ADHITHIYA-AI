@@ -478,3 +478,40 @@ only became visible now because the file is finally being played from a normal
 browser on a real device, where a translucent full-screen panel over the canvas
 is obvious; in the headless tests the overlay was present but nothing typed into
 it. The sandbox cannot see compositing cost, which is why the lag went unnoticed.
+
+## v10.3 — bespoke astra projectiles and a rebuilt hero
+
+Reported: *"same old lame arts on hero and astras"*. Correct: v10.1 gave real art
+to the 12 deity sigils and 4 warlords, but the **astra you fire every second**
+was still seven thin procedural strokes, and the hero was still the same
+stick-adjacent figure with three colour swaps.
+
+Both were rebuilt from scratch as in-file Canvas2D, with no raster assets.
+
+**Astras** (`astra/art/shots.js` → the `DRAW` table). Each is now its own
+composition at roughly 48 units: fire is a layered flame body with a white core
+and embers; water is a breaking wave with a curled foam lip and spray; wind is
+three clawed blades with a hard white edge; lightning is a forked vajra bolt with
+branch forks; serpent is a triple-coiled snake with a raised head, hood, eye and
+tongue; cosmic is a spinning asterisk inside a counter-rotating halo ring;
+narayana is a spoked chakra with a bright forward rim; orb — the fallback for any
+kind without its own art — is now a proper rimmed mote instead of a dot.
+
+**Hero** (`astra/art/hero.js` → `drawHeroFull`). A bespoke archer: three-layer
+pauldrons, a segmented chest plate with gold seams and a medallion, a layered
+dhoti with folds and a sash, armoured greaves with knee cops, a strapped quiver
+against the back with three fletched arrows, a crown with three points and a gem,
+and a recurve bow whose string actually draws back with a nocked arrow as the
+fire charge builds. The five skins are now genuinely distinct silhouettes and
+armour colourways, not colour swaps.
+
+| # | Bug | Cause | Fix |
+|---|-----|-------|-----|
+| 68 | First `DRAW` replacement broke the whole script | the old table was located by brace-matching from `DRAW={`, which swallowed the `DRAW=` assignment, so the new code was spliced in as an expression statement and `DRAW` was never declared | restored the assignment and made the new object literal BE the declaration |
+| 69 | Second attempt also failed to parse | the preceding `const SPR={...},\nconst glowAt` — the inserted block landed inside an unterminated comma-separated `const` list | terminated that list with `;` before the new block |
+
+**Verified:** all 8 `DRAW` keys present and callable; 7 sprites build through the
+game's own `sprite()` cache with no errors; the hero renders 15/15 across 5 skins
+and 3 poses; boot and 1.5 s of live play produce zero JS errors. Rendered sheets
+inspected at each step — three of the eight astra designs were rejected and redrawn
+(water twice, wind three times) before they stopped reading as blobs.
