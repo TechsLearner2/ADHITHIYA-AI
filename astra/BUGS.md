@@ -537,3 +537,21 @@ no JS errors.
 Note this is a *shading* fix, not a redraw-identity fix: buildings are redrawn
 from scratch every frame (only the ground is cached), but with a stable tone the
 result is now frame-to-frame identical until the camera genuinely moves.
+
+## v10.3b — multiplayer frozen, and a sign-in button that said nothing
+
+Reported: *"multiplayer aint working, cant sign in also"*. Two unrelated faults.
+
+| # | Bug | Cause | Fix |
+|---|-----|-------|-----|
+| 71 | Adding Player 2 froze the whole match — neither hero could move | the first time you press PLAY, `TS.get()` is empty so `tutPending=true` is queued; 400 ms later the tutorial coach starts with `coachOn=true; paused=true`. Adding Player 2 goes through the MULTIPLAYER overlay, which never cleared that state, so the match was left paused with the coach running. P2 was never broken: with `paused` cleared, P2 responded to IJKL immediately (1438 → 1609 px). | the co-op entry point cancels a queued tour, closes one already on screen, and clears `paused` before starting the couch session. |
+| 72 | A paused match looked like a dead game | if `paused` was set with no overlay on screen, nothing said so and nothing offered a way out. | a `pausedTag` badge renders whenever the loop is paused with no overlay up; tapping it resumes. |
+| 73 | SIGN IN was a disabled box that did nothing when clicked | `btn.disabled` was set from `ACCT.canSignIn`, which is false until a `CLIENT_ID` exists, so the click never fired and no explanation appeared. Silence is indistinguishable from breakage. | the button stays clickable; the click toasts *SIGN-IN NOT CONFIGURED YET*, drives `ACCT.signIn()` so the note reports the real reason, and the button title explains it up front. |
+
+**Verified (jsdom, real page):** first-run coach does interrupt a solo run as
+designed; adding Player 2 now leaves `paused=false` with the coach closed and P2
+moving 121 px on a single `KeyL` hold; SIGN IN is clickable and the panel switches
+to *No account store is configured in this build.*; zero JS errors.
+
+**Still not verified:** real internet multiplayer needs two browsers and WebRTC
+signalling, which the sandbox cannot do. The couch path is fully exercised.

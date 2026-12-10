@@ -535,6 +535,7 @@ body.fxoff #fxGrade{display:none}
 <body>
 <canvas id="world"></canvas>
 <div id="fxGrade" aria-hidden="true"></div>
+<div id="pausedTag" style="display:none;position:fixed;left:50%;top:14px;transform:translateX(-50%);z-index:40;padding:8px 16px;border:1px solid #c9a22777;border-radius:999px;background:#0b0710e6;color:#ffe9a8;font:600 11px/1 ui-sans-serif,system-ui,sans-serif;letter-spacing:.16em;cursor:pointer;user-select:none">PAUSED &middot; TAP TO RESUME</div>
 <div id="hud">
  <div class="top"><div class="brand">ASTRA <small>THE ASURA WAR · BHARATAKSHETRA</small></div><div class="stats">
  <div class="stat"><label>WAVE</label><b id="wave">01</b></div><div class="stat"><label>TIME</label><b id="time">00:00</b></div><div class="stat"><label>ASURA FALLEN</label><b id="kills">0</b></div><div class="stat"><label>ASTRA</label><b id="astraName">AGNI</b></div></div></div>
@@ -2026,8 +2027,13 @@ function acctPaint(){
  else if(ACCT.status==='error')note.textContent='Account error: '+(ACCT.error||'unknown');
  else if(ACCT.status==='unavailable')note.textContent='No account store is configured in this build.';
  btn.textContent=signed?'SIGN OUT':'SIGN IN';
- btn.disabled=!signed&&!ACCT.canSignIn;
- btn.style.opacity=btn.disabled?'.45':'1';
+ /* A disabled button that explains nothing is indistinguishable from a broken
+    one. When there is no account store we keep it reachable and make the click
+    say why, instead of leaving a dead grey box. */
+ const ready=ACCT.canSignIn;
+ btn.disabled=false;
+ btn.style.opacity=(signed||ready)?'1':'.62';
+ btn.title=ready?'':(ACCT.status==='unavailable'?'No account store configured yet':'Sign-in is not configured yet');
 }
 ACCT.on(acctPaint);
 /* the end screen must never overstate or understate what happened to the run */
@@ -2342,7 +2348,7 @@ function update(dt){
  let tg=null;if(autoAim&&Math.hypot(aim.x,aim.y)<=.15){let m=1e9;for(const e of asuras){let q=dist(hero,e);if(q<m){m=q;tg=e}}if(boss&&dist(hero,boss)<m)tg=boss;if(tg&&dist(hero,tg)>hero.range)tg=null}
  if(tg)hero.angle=Math.atan2(tg.y-hero.y,tg.x-hero.x);else if(Math.hypot(aim.x,aim.y)>.15)hero.angle=Math.atan2(aim.y,aim.x);else if(mouse.active){let target=worldAt(mouse.x,mouse.y);hero.angle=Math.atan2(target.y-hero.y,target.x-hero.x)}else if(l>.05)hero.angle=Math.atan2(my,mx);
  if(mouse.down||keys.Space||tg||Math.hypot(aim.x,aim.y)>.25)fire();
- mpTickP2(dt);netTick(dt);
+ mpTickP2(dt);netTick(dt);if(typeof pauseHud==='function')pauseHud();
  spawn-=dt;if(spawn<=0&&!NETGHOST){if(mode!=='rush'){const cnt=Math.min(2+Math.floor(wave*.5*diffMul),Math.floor(7*diffMul));for(let i=0;i<cnt;i++)spawnAsura()}spawn=Math.max(.34,1.15-wave*.055)/diffMul}
  let nextWave=1+Math.floor(elapsed/modeWaveRate);if(nextWave>wave){wave=nextWave;toast('ASURA LEGION · WAVE '+wave);if((wave-1)%4===0){const V=VIL[vi()];toast(V.n+' · '+V.s);story('v'+(vi()%5));$('obText').textContent=V.n+' · '+V.s;ring(hero.x,hero.y,V.t,520);shake=8}ring(hero.x,hero.y,'#ffe1a0',420);sound(240,.3,'sine',.04);waveCue();spawnCitizens(false);if(wave>=4&&wave%3===1&&saints.length&&!asuras.some(e=>e.guru))spawnGuru();if(wave%2===0)spawnSaint();
   // mode cadence: ENDLESS puts a warlord on every wave, STORY every other wave,
@@ -3465,6 +3471,16 @@ addEventListener('pointerup',e=>{if(e.pointerType==='mouse')mouse.down=false});
 function stick(id,cb){let el=$(id),k=el.querySelector('.knob'),on=false,cx=0,cy=0,R=56;function moveIt(e){let dx=e.clientX-cx,dy=e.clientY-cy,l=Math.hypot(dx,dy),m=Math.min(1,l/(R*.75));if(l){dx=dx/l*m;dy=dy/l*m}k.style.transform=`translate(${dx*R*.6}px,${dy*R*.6}px)`;cb(dx,dy)}el.addEventListener('pointerdown',e=>{e.preventDefault();on=true;el.setPointerCapture(e.pointerId);let r=el.getBoundingClientRect();R=r.width/2;cx=r.left+r.width/2;cy=r.top+r.height/2;moveIt(e)});el.addEventListener('pointermove',e=>{if(on){e.preventDefault();moveIt(e)}});function end(){on=false;k.style.transform='';cb(0,0)}el.addEventListener('pointerup',end);el.addEventListener('pointercancel',end)}
 stick('leftPad',(x,y)=>move={x,y});stick('rightPad',(x,y)=>{aim={x,y};if(Math.hypot(x,y)>.2)fire()});$('divineBtn').onclick=divineCall;const syncSet=()=>{const lg=$('lgName');if(lg){const sk=(SKINS[skinIdx]||SKINS[0]);lg.textContent=sk.n};
  $('autoBtn').textContent='AUTO-AIM: '+(autoAim?'ON':'OFF');$('hapBtn').textContent='HAPTICS: '+(haptics?'ON':'OFF');$('musBtn').textContent='MUSIC: '+(A.on?'ON':'OFF');$('mantBtn').textContent='SPOKEN MANTRA: '+(A.vo?'ON':'OFF');const _fb=$('fxBtn');if(_fb)_fb.textContent='CINEMATIC FX: '+(fxOn?'ON':'OFF')};
+/* If the frame loop is paused with no overlay on screen, the player has no way
+   to resume and no idea why the world stopped. Surface it. */
+function pauseHud(){
+ const b=document.getElementById('pausedTag');if(!b)return;
+ const stuck=paused&&active&&!storyOn&&!coachOn&&!ritual&&
+   (document.getElementById('pauseOv').style.display!=='grid')&&
+   (document.getElementById('upgrade').style.display!=='grid')&&
+   (document.getElementById('codex').style.display!=='grid');
+ b.style.display=stuck?'block':'none';
+}
 function togglePause(){if(!active||ritual||storyOn||coachOn||howOpen)return;if(!paused){paused=true;syncSet();syncQ();$('pauseOv').style.display='grid'}else if($('pauseOv').style.display==='grid'){paused=false;$('pauseOv').style.display='none'}}
 $('pauseBtn').addEventListener('pointerdown',e=>{e.preventDefault();togglePause()});$('resumeBtn').onclick=togglePause;$('ultBtn').addEventListener('pointerdown',e=>{e.preventDefault();ultimate()});
 const seen={},saveQ=()=>{try{localStorage.setItem('astraSet',JSON.stringify({vol,perf,lefty:document.body.classList.contains('lefty'),auto:autoAim,hap:haptics}))}catch(e){}};
@@ -3949,6 +3965,10 @@ $('mpBtn').onclick=function(){$('mpOv').style.display='grid';netSay('Choose same
 $('mpClose').onclick=function(){$('mpOv').style.display='none'};
 $('mpCouch').onclick=function(){
  if(!active){toast('START A RUN FIRST, THEN ADD PLAYER 2');$('mpOv').style.display='none';return}
+ /* the first-run coach tour pauses the match; it must never trap a co-op game.
+    Drop any queued tour, and if one is already on screen, close it. */
+ tutPending=false;
+ if(coachOn){coachOn=false;const c=$('coach');if(c)c.style.display='none';if(!$('pauseOv')||$('pauseOv').style.display!=='grid')paused=false}
  startCouch();$('mpOv').style.display='none';
 };
 $('mpHost').onclick=function(){
@@ -3972,11 +3992,17 @@ $('mpCopy').onclick=function(){
  document.execCommand&&document.execCommand('copy');
  netSay('Code copied');
 };
+{const pt=$('pausedTag');if(pt)pt.onclick=function(){paused=false;this.style.display='none'};}
 $('recBtn').onclick=openRec;$('recClose').onclick=function(){$('records').style.display='none'};
 $('acctBtn').onclick=function(){
  const b=this;
  if(ACCT.status==='signed-in'){
   ACCT.signOut().then(function(){bindAccount();openRec();toast('SIGNED OUT')});
+  return;
+ }
+ if(!ACCT.canSignIn){
+  toast('SIGN-IN NOT CONFIGURED YET · see SETUP-ACCOUNT.md');
+  ACCT.signIn();            // drives status to the real reason, so the note updates
   return;
  }
  b.disabled=true;b.textContent='CONNECTING…';
