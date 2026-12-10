@@ -644,3 +644,32 @@ false 12s after load. A harmless `error` event no longer triggers it.
 Verified: healthy page → no banner; healthy page + injected harmless error →
 no banner; main script killed before wiring → banner naming the exact error.
 The banner also gained a COPY button, since it is meant to be pasted to me.
+
+## v10.4c · THE REAL ONE
+
+**#84 — `Uncaught ReferenceError: DRAW is not defined` killed the whole page.**
+The astra projectile art ended with `DRAW={fire:…}`. `DRAW` was never
+declared, and the main script runs under `'use strict'`, where assigning to an
+undeclared name throws instead of creating a global. That threw at parse/eval
+time, so *nothing after it ran* — no `$('start').onclick`, no menu wiring, no
+loop. Reported by the player via the boot banner added in #82, with file:line,
+which is how it was found. `DRAW` is now `const DRAW={}` populated with
+`Object.assign`. Same landmine fixed in `CH_STATIC` (undeclared, joined the
+`const ARROW,BOAR,RAKSHA,…` chain with a comma).
+
+**#85 — the test suite was structurally blind to this class of bug.**
+jsdom does **not** enforce strict-mode assignment. Proven directly: in jsdom
+`(()=>{'use strict';X={a:1}})()` quietly creates a global; in Node/Chrome the
+same line throws `ReferenceError`. So every jsdom run on the broken page said
+healthy — 26 sign-in assertions, co-op, movement, zero errors — while real
+Chrome died instantly. **`node --check` cannot catch it either**, because it
+only parses; the throw is at evaluation time.
+
+Fix: `astra/lint.sh` extracts both inline blocks, syntax-checks them, then runs
+`no-undef` + `no-implicit-globals` under real ES semantics. Verified by
+replaying the broken file through it: it reports `'DRAW' is not defined`,
+exactly the browser's error. On the fixed file it passes. Only remaining hit is
+`AUD`, a legitimate global from `astra-audio.js` (reads, not assignments).
+
+**Lesson worth keeping:** a green jsdom suite is not evidence about strict-mode,
+module semantics, layout, or rendering. Those need a real engine.
