@@ -112,7 +112,11 @@ canvas.mc{position:static;inset:auto;display:block}
 #toast{position:absolute;top:24%;left:50%;transform:translate(-50%,-8px);font-size:clamp(20px,4vw,38px);font-weight:1000;letter-spacing:.12em;color:#ffe1a0;text-shadow:0 0 25px #ff9e44;opacity:0;transition:.2s;text-align:center;white-space:nowrap}
 #toast.show{opacity:1;transform:translate(-50%,0)}
 #divineNotice{position:absolute;top:35%;left:50%;transform:translateX(-50%);text-align:center;font-size:11px;letter-spacing:.15em;color:#fff0c7;text-shadow:0 0 15px #ffda8b;display:none}
-.overlay{z-index:10;position:fixed;inset:0;display:grid;place-items:center;padding:16px;background:radial-gradient(ellipse at center,#30213bdb,#090710f5 75%)}
+.overlay{z-index:10;position:fixed;inset:0;display:none;place-items:center;padding:16px;background:radial-gradient(ellipse at center,#30213bdb,#090710f5 75%)}
+/* every overlay starts closed. #end and #records were catching clicks at boot
+   because `#end{display:flex}` beat `.overlay{display:grid}` and nothing hid
+   them until a run ended -- which is why the game opened on RISE AGAIN. */
+.overlay.shown{display:grid!important}
 .panel{touch-action:pan-y;width:min(680px,96vw);max-height:94vh;overflow:auto;position:relative;
  background:
   radial-gradient(120% 80% at 50% -10%, #3a2440 0%, transparent 55%),
@@ -548,7 +552,7 @@ body.fxoff #fxGrade{display:none}
  <div id="weaponBar"></div>
  <div id="help"><b>?</b><span id="helpTxt">WASD MOVE · MOUSE AIM · CLICK / SPACE CAST · 1–7 SELECT ASTRA · SHIFT DASH · R WITHDRAW ASTRA · Q DIVINE AID</span></div>
 </div>
-<div id="menu" class="overlay">
+<div id="menu" class="overlay" style="display:grid">
  <canvas id="menuBgCanvas"></canvas>
  <div class="panel">
   <div class="menu-mandala"></div>
@@ -638,9 +642,9 @@ body.fxoff #fxGrade{display:none}
   <div class="btn-row" style="margin-top:12px"><button class="mbtn2" id="mpClose">BACK</button></div>
  </div>
 </div>
-<div id="upgrade" class="overlay"><div class="panel"><div class="kicker">ASTRA VIDYA · MASTERY INCREASED</div><h1 style="font-size:clamp(38px,7vw,65px)">CHOOSE AN <span>UPGRADE</span></h1><div class="sub">Your celestial weapon evolves. Select one boon.</div><div class="cards" id="upgradeCards"></div></div></div>
-<div id="codex" class="overlay"><div class="panel"><div class="kicker">DIVINE HELPLINE · INVOCATION</div><h1 style="font-size:clamp(35px,7vw,62px)">CALL FOR <span>AID</span></h1><div class="sub">A divine presence answers briefly, granting protection or a powerful battlefield blessing. Press Q again when the favour is ready.</div><div class="cards" id="godCards"></div></div></div>
-<div id="end" class="overlay">
+<div id="upgrade" class="overlay" style="display:none"><div class="panel"><div class="kicker">ASTRA VIDYA · MASTERY INCREASED</div><h1 style="font-size:clamp(38px,7vw,65px)">CHOOSE AN <span>UPGRADE</span></h1><div class="sub">Your celestial weapon evolves. Select one boon.</div><div class="cards" id="upgradeCards"></div></div></div>
+<div id="codex" class="overlay" style="display:none"><div class="panel"><div class="kicker">DIVINE HELPLINE · INVOCATION</div><h1 style="font-size:clamp(35px,7vw,62px)">CALL FOR <span>AID</span></h1><div class="sub">A divine presence answers briefly, granting protection or a powerful battlefield blessing. Press Q again when the favour is ready.</div><div class="cards" id="godCards"></div></div></div>
+<div id="end" class="overlay" style="display:none">
  <canvas id="endBgCanvas" style="position:absolute;inset:0;z-index:0;width:100%;height:100%;pointer-events:none"></canvas>
  <div class="panel">
   <div class="menu-kicker">THE BATTLE RECORD</div>
@@ -691,7 +695,7 @@ body.fxoff #fxGrade{display:none}
 <div id="story"><div id="sArt"></div><button id="sSkip" class="weapon">SKIP ▸▸</button><div id="sCard"></div><div id="sBox"><div id="sT"></div><div id="sL"></div><div id="sHint">tap to continue</div></div></div>
 <div class="overlay" id="pauseOv" style="display:none"><div class="panel" style="text-align:center"><h2>PAUSED</h2><p><button class="weapon" id="autoBtn"></button> <button class="weapon" id="hapBtn"></button></p><p><button class="weapon" id="musBtn"></button> <button class="weapon" id="mantBtn"></button> <button class="weapon" id="fxBtn"></button></p><p>MUSIC VOLUME<br><input id="volR" type="range" min="0" max="100" value="100" style="width:70%"></p><p><button class="weapon" id="lefBtn"></button> <button class="weapon" id="perfBtn"></button> <button class="weapon" id="fsBtn">FULLSCREEN</button></p>
 <p><button class="weapon" id="howPause">HOW TO PLAY</button> <button class="weapon" id="resumeBtn">RESUME</button></p><small>P / Esc also pauses</small></div></div>
-<div id="vidya" class="overlay"><div class="panel" id="vidyaPanel">
+<div id="vidya" class="overlay" style="display:none"><div class="panel" id="vidyaPanel">
  <div class="kicker">ASTRADHYAYA · THE SCIENCE OF DIVINE WEAPONS</div>
  <h2 style="font-size:clamp(24px,4.6vw,40px)!important;margin:6px 0">THE <span>132</span> ASTRAS</h2>
  <div class="sub" id="vidyaSub"></div>
@@ -699,7 +703,7 @@ body.fxoff #fxGrade{display:none}
  <div id="vidyaBody"></div>
  <div class="hfoot"><button id="vidyaClose" class="weapon" style="padding:12px 18px;font-size:11px">CLOSE</button></div>
 </div></div>
-<div id="howto" class="overlay"><div class="panel" id="howPanel"><div class="kicker">ASTRA · THE ASURA WAR · v10.2</div><h2>HOW TO PLAY</h2><div class="htabs" id="howTabs"></div><div id="howBody"></div><div class="hfoot"><button id="howTour">▶ GUIDED TOUR</button><button id="howClose" class="weapon" style="padding:12px 18px;font-size:11px">CLOSE</button></div></div></div>
+<div id="howto" class="overlay" style="display:none"><div class="panel" id="howPanel"><div class="kicker">ASTRA · THE ASURA WAR · v10.2</div><h2>HOW TO PLAY</h2><div class="htabs" id="howTabs"></div><div id="howBody"></div><div class="hfoot"><button id="howTour">▶ GUIDED TOUR</button><button id="howClose" class="weapon" style="padding:12px 18px;font-size:11px">CLOSE</button></div></div></div>
 <div id="coach"><div id="cSpot"></div><div id="cTip"><h3 id="cT"></h3><p id="cX"></p><div class="cb"><button id="cBack" class="weapon">◂ BACK</button><small id="cN"></small><button id="cNext">NEXT ▸</button></div><div style="text-align:center;margin-top:8px"><button id="cSkip" class="weapon" style="font-size:9px;padding:5px 10px">SKIP TOUR</button></div></div></div>
 <div id="mantra"><div class="mdl"></div><div class="mdl b"></div><div class="mw"><div class="mk" id="mGod"></div><div class="md" id="mDev"></div><div class="mr" id="mRom"></div><div class="mm" id="mMean"></div><div class="mbar"><i id="mFill"></i></div><div class="ms" id="mSkip">TAP TO CONTINUE</div></div></div>
 <div id="mobile" style="display:none"><button id="pauseBtn" class="weapon">II</button><div class="pad" id="leftPad"><div class="knob"></div></div><div class="pad" id="rightPad"><div class="knob"></div></div><button id="dashBtn">DASH</button><button id="divineBtn">DIVINE AID</button></div>

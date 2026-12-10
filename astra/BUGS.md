@@ -457,3 +457,24 @@ while the write was merely still in flight, because it collapsed "pending" and
 "failed" into one branch. Caught by testing the signed-in path rather than only
 the signed-out one. The three states are now distinct and verified: `signed OUT`,
 `signed IN (now)` → *SAVING…*, `signed IN (after the flush)` → *SAVED*.
+
+## v10.2c — one CSS bug caused all three reports
+
+Reported: *"hero isn't shooting, super laggy, starts from a Rise Again scene,
+not start menu"* and *"and no multiplayer"*. These read as four separate faults.
+They are one.
+
+| # | Bug | Cause | Fix |
+|---|-----|-------|-----|
+| 67 | The game opened on the **RISE AGAIN** end screen; the hero would not shoot; the menu felt laggy; MULTIPLAYER did nothing | `.overlay` set `display:grid`, but a later rule `#upgrade,#end,#codex,.vsig{display:flex}` **outranks it on the ID**, so `#end` computed to `display:flex`. Nothing ever set `#end` to none at boot — only `finish()` opened it and only `start()` closed it. So a full-screen `position:fixed;inset:0;z-index:10` panel sat over the whole game from the first frame. **Every pointer event landed on it**, not on the canvas: no aiming, no firing, no menu buttons — which is exactly why multiplayer looked missing. It also composited a full-viewport translucent gradient plus a scaling background canvas over every frame, which is the "super laggy". | every overlay now carries an explicit initial `display` (menu `grid`, all others `none`), `.overlay` defaults to `display:none` with an opt-in `.overlay.shown`, and `#records`/`#skins` — opened by code but missing the class — now have it. |
+
+**Verified:** boot → `end: none`, `menu: grid`; PLAY → `menu: none`, `end: none`,
+`hud: block`, overlays all closed; `mpBtn` present with a handler; zero JS errors.
+Left column is the same file before the fix: `end: flex` — visible over the game.
+
+**Honest note:** this bug predates the account work — v10.1 has the identical
+`#end{display:flex}` rule and the same missing boot-time hide. It most likely
+only became visible now because the file is finally being played from a normal
+browser on a real device, where a translucent full-screen panel over the canvas
+is obvious; in the headless tests the overlay was present but nothing typed into
+it. The sandbox cannot see compositing cost, which is why the lag went unnoticed.
