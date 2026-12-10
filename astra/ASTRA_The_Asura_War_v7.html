@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><text y='52' font-size='52'>🏹</text></svg>">
 <meta name="theme-color" content="#100b18">
-<title>ASTRA: The Asura War v10.1 — Sigils</title>
+<title>ASTRA: The Asura War v10.2 — Account</title>
 <style>
 :root{--gold:#ffd27b;--cyan:#82eaff;--violet:#c3a0ff;--red:#ff7182;--bg:#100b18;--pad:clamp(112px,31vw,150px)}
 *{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:var(--bg);color:#fff;font-family:system-ui,Segoe UI,Arial,sans-serif;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
@@ -661,6 +661,16 @@ body.fxoff #fxGrade{display:none}
 <div class="overlay" id="records" style="display:none"><div class="panel">
  <div class="menu-kicker">THE SCROLL OF DEEDS</div><h2 style="margin:6px 0 2px">RECORDS</h2>
  <div class="menu-sub" id="recSummary" style="font-size:11px"></div>
+ <div id="acctBox" style="margin:12px 0;padding:10px 12px;border:1px solid #ffffff1a;border-radius:10px;background:#ffffff08">
+  <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+   <div style="flex:1;min-width:160px">
+    <div style="font-size:10px;letter-spacing:.14em;color:#9fb4d0">PLAYER ACCOUNT</div>
+    <div id="acctWho" style="font-size:12px;color:#ffe1a0;margin-top:3px">Not signed in</div>
+    <div id="acctNote" style="font-size:10px;color:#8fa2bb;margin-top:3px">Progress is stored on your account, not this device.</div>
+   </div>
+   <button class="mbtn2" id="acctBtn" style="min-width:120px">SIGN IN</button>
+  </div>
+ </div>
  <div class="rec-row" id="trophyGrid"></div>
  <div class="menu-rule" style="margin:14px 0 6px"></div>
  <div class="menu-kicker">RECENT RUNS</div>
@@ -688,7 +698,7 @@ body.fxoff #fxGrade{display:none}
  <div id="vidyaBody"></div>
  <div class="hfoot"><button id="vidyaClose" class="weapon" style="padding:12px 18px;font-size:11px">CLOSE</button></div>
 </div></div>
-<div id="howto" class="overlay"><div class="panel" id="howPanel"><div class="kicker">ASTRA · THE ASURA WAR · v10.1</div><h2>HOW TO PLAY</h2><div class="htabs" id="howTabs"></div><div id="howBody"></div><div class="hfoot"><button id="howTour">▶ GUIDED TOUR</button><button id="howClose" class="weapon" style="padding:12px 18px;font-size:11px">CLOSE</button></div></div></div>
+<div id="howto" class="overlay"><div class="panel" id="howPanel"><div class="kicker">ASTRA · THE ASURA WAR · v10.2</div><h2>HOW TO PLAY</h2><div class="htabs" id="howTabs"></div><div id="howBody"></div><div class="hfoot"><button id="howTour">▶ GUIDED TOUR</button><button id="howClose" class="weapon" style="padding:12px 18px;font-size:11px">CLOSE</button></div></div></div>
 <div id="coach"><div id="cSpot"></div><div id="cTip"><h3 id="cT"></h3><p id="cX"></p><div class="cb"><button id="cBack" class="weapon">◂ BACK</button><small id="cN"></small><button id="cNext">NEXT ▸</button></div><div style="text-align:center;margin-top:8px"><button id="cSkip" class="weapon" style="font-size:9px;padding:5px 10px">SKIP TOUR</button></div></div></div>
 <div id="mantra"><div class="mdl"></div><div class="mdl b"></div><div class="mw"><div class="mk" id="mGod"></div><div class="md" id="mDev"></div><div class="mr" id="mRom"></div><div class="mm" id="mMean"></div><div class="mbar"><i id="mFill"></i></div><div class="ms" id="mSkip">TAP TO CONTINUE</div></div></div>
 <div id="mobile" style="display:none"><button id="pauseBtn" class="weapon">II</button><div class="pad" id="leftPad"><div class="knob"></div></div><div class="pad" id="rightPad"><div class="knob"></div></div><button id="dashBtn">DASH</button><button id="divineBtn">DIVINE AID</button></div>
@@ -696,8 +706,193 @@ body.fxoff #fxGrade{display:none}
 <script>
 (()=>{
 'use strict';
+const ACCT=(function(){
+ const CLIENT_ID='';                     // set to an OAuth web client id to enable Drive
+ const SCOPE='https://www.googleapis.com/auth/drive.appdata';
+ const FILE='astra-save.json';
+ const VER=1;
+
+ /* the complete account payload. settings stay local by design: a player who
+    prefers smooth mode on a weak phone should not carry that to a desktop. */
+ function blank(){
+  return {v:VER,updated:0,player:{name:'',id:''},
+   prog:{bk:0,ck:0},
+   tro:{},
+   best:0,highScores:[],history:[],
+   tutDone:false,skin:0};
+ }
+
+ let state=blank(), status='signed-out', dirty=false, lastErr='', saveTimer=0;
+
+ /* the game holds live references to prog/tro, so state is merged in place,
+    deeply: replacing any object would silently detach those views */
+ function isObj(v){return !!v&&typeof v==='object'&&!Array.isArray(v)}
+ function adopt(dst,src){
+  for(const k in src){
+   const v=src[k];
+   if(isObj(v)){if(!isObj(dst[k]))dst[k]={};adopt(dst[k],v)}
+   else dst[k]=v;
+  }
+  for(const k in dst){if(!(k in src))delete dst[k]}
+  return dst;
+ }
+ const listeners=[];
+
+ function sanitise(raw){
+  const out=blank();
+  if(!raw||typeof raw!=='object')return out;
+  const n=(v,a,b)=>Math.max(a,Math.min(b,Math.floor(+v||0)));
+  out.v=VER;
+  out.updated=+raw.updated||0;
+  if(raw.player&&typeof raw.player==='object'){out.player.name=String(raw.player.name||'').slice(0,40);out.player.id=String(raw.player.id||'').slice(0,80)}
+  if(raw.prog){out.prog.bk=n(raw.prog.bk,0,99999);out.prog.ck=n(raw.prog.ck,0,99999)}
+  if(out.prog.ck>out.prog.bk)out.prog.ck=out.prog.bk;      // clean kills cannot exceed kills
+  if(raw.tro&&typeof raw.tro==='object'){for(const k in raw.tro){if(typeof raw.tro[k]==='number')out.tro[k]=raw.tro[k]}}
+  out.best=n(raw.best,0,1e9);
+  if(Array.isArray(raw.highScores))out.highScores=raw.highScores.slice(0,10).map(h=>({w:n(h&&h.w,0,9999),s:n(h&&h.s,0,1e9),t:Math.max(0,+h&&+h.t||0)})).sort((a,b)=>b.s-a.s);
+  if(Array.isArray(raw.history))out.history=raw.history.slice(-40).map(h=>({t:+h&&+h.t||0,k:String(h&&h.k||'').slice(0,60),w:n(h&&h.w,0,9999),s:n(h&&h.s,0,1e9)}));
+  out.tutDone=!!raw.tutDone;
+  out.skin=n(raw.skin,0,99);
+  return out;
+ }
+
+ /* ---- drivers ------------------------------------------------------------ */
+ const drivers={
+  /* Play Games Saved Games, via an Android bridge if one is present */
+  playgames:{
+   id:'playgames',label:'GOOGLE PLAY GAMES',
+   available:()=>!!(window.AstraAccount&&window.AstraAccount.savedGames),
+   async read(){const t=await window.AstraAccount.savedGames.load();return t?JSON.parse(t):null},
+   async write(txt){return window.AstraAccount.savedGames.save(txt)},
+   async who(){const p=await window.AstraAccount.player();return p||null},
+   async signIn(){return window.AstraAccount.signIn()},
+   async signOut(){return window.AstraAccount.signOut&&window.AstraAccount.signOut()}
+  },
+  /* Google Drive appdata folder: per-account hidden storage reachable from web */
+  drive:{
+   id:'drive',label:'GOOGLE ACCOUNT',
+   available:()=>!!CLIENT_ID,
+   _tok:null,_tokExp:0,
+   load(){
+    return new Promise((res,rej)=>{
+     if(!window.google||!window.google.accounts||!window.google.accounts.oauth2)return rej(new Error('Google sign-in script did not load'));
+     const cli=google.accounts.oauth2.initTokenClient({client_id:CLIENT_ID,scope:SCOPE,
+      callback:t=>{if(t&&t.access_token){this._tok=t.access_token;this._tokExp=Date.now()+(+t.expires_in||3000)*1000;res(t.access_token)}else rej(new Error('no token'))},
+      error_cb:e=>rej(new Error(e&&e.type||'sign-in failed'))});
+     cli.requestAccessToken();
+    });
+   },
+   async ensure(){if(this._tok&&Date.now()<this._tokExp-30000)return this._tok;return this.load()},
+   async read(){
+    const tk=await this.ensure();
+    const r=await fetch('https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&q=name%3D%27'+encodeURIComponent(FILE)+'%27&fields=files(id,modifiedTime)',{headers:{Authorization:'Bearer '+tk}});
+    if(!r.ok)throw new Error('Drive list '+r.status);
+    const j=await r.json();const f=(j.files||[])[0];
+    if(!f)return null;
+    const c=await fetch('https://www.googleapis.com/drive/v3/files/'+f.id+'?alt=media',{headers:{Authorization:'Bearer '+tk}});
+    if(!c.ok)throw new Error('Drive read '+c.status);
+    this._fid=f.id;return JSON.parse(await c.text());
+   },
+   async write(txt){
+    const tk=await this.ensure();
+    const meta={name:FILE,parents:['appDataFolder']};
+    const body=new FormData();
+    body.append('metadata',new Blob([JSON.stringify(meta)],{type:'application/json'}));
+    body.append('file',new Blob([txt],{type:'application/json'}));
+    const url=this._fid?'https://www.googleapis.com/upload/drive/v3/files/'+this._fid+'?uploadType=multipart'
+                      :'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart';
+    const r=await fetch(url,{method:this._fid?'PATCH':'POST',headers:{Authorization:'Bearer '+tk},body});
+    if(!r.ok)throw new Error('Drive write '+r.status);
+    const j=await r.json();if(j&&j.id)this._fid=j.id;
+    return true;
+   },
+   async who(){return null},
+   async signIn(){await this.load();return true},
+   async signOut(){this._tok=null;this._tokExp=0;this._fid=null;
+    try{if(window.google&&google.accounts&&google.accounts.oauth2)google.accounts.oauth2.revoke(this._tok)}catch(e){}}
+  }
+ };
+
+ function driver(){
+  if(drivers.playgames.available())return drivers.playgames;
+  return drivers.drive;
+ }
+ function say(){for(const f of listeners){try{f(status,lastErr)}catch(e){}}}
+
+ /* ---- public ------------------------------------------------------------- */
+ const api={
+  get data(){return state},
+  get status(){return status},
+  get error(){return lastErr},
+  get label(){return driver().label},
+  get canSignIn(){return driver().available()&&driver().id!=='playgames'?true:driver().available()},
+  on(fn){listeners.push(fn);return()=>{const i=listeners.indexOf(fn);if(i>=0)listeners.splice(i,1)}},
+
+  /* unlocks are a pure function of the counters -- never stored */
+  unlocked(){return {astra:[1,1,state.prog.bk>=1,state.prog.bk>=2,state.prog.ck>=1,state.prog.bk>=3,state.prog.ck>=2],
+                     skinNeed:[0,2,5,8,12]}},
+
+  async signIn(){
+   const d=driver();
+   if(!d.available()){lastErr='NO ACCOUNT STORE IN THIS BUILD';status='unavailable';say();return false}
+   status='connecting';lastErr='';say();
+   try{
+    await d.signIn();
+    const remote=await d.read().catch(e=>{if(String(e.message).indexOf('404')<0)throw e;return null});
+    const local=null;   // nothing local to merge: progress is account-only
+    adopt(state,remote?sanitise(remote):blank());
+    const who=await d.who().catch(()=>null);
+    if(who){state.player.name=who.name||who.displayName||state.player.name;state.player.id=who.id||state.player.id}
+    status='signed-in';
+    await api.flush();
+    say();return true;
+   }catch(e){lastErr=(e&&e.message)||'SIGN-IN FAILED';status='error';say();return false}
+  },
+  async signOut(){
+   try{await driver().signOut()}catch(e){}
+   adopt(state,blank());status='signed-out';dirty=false;say();
+  },
+  /* everything that changes progress goes through here */
+  mutate(fn){
+   fn(state);
+   adopt(state,sanitise(state));   // every write re-checks the invariants
+   state.updated=Date.now();
+   dirty=true;
+   if(status==='signed-in'){clearTimeout(saveTimer);saveTimer=setTimeout(()=>api.flush(),1200)}
+   say();
+  },
+  async flush(){
+   if(status!=='signed-in')return false;
+   const d=driver();
+   if(!d.available())return false;
+   try{await d.write(JSON.stringify(state));dirty=false;say();return true}
+   catch(e){lastErr=(e&&e.message)||'SAVE FAILED';say();return false}
+  },
+  async load(){
+   /* called once at boot: if a bridge/driver can silently restore a session, do it */
+   const d=driver();
+   if(!d.available()){status='signed-out';say();return false}
+   if(d.id==='drive'){status='signed-out';say();return false}   // Drive needs a user gesture
+   try{
+    const remote=await d.read();
+    if(remote)adopt(state,sanitise(remote));
+    const who=await d.who().catch(()=>null);
+    if(who){state.player.name=who.name||who.displayName||state.player.name;state.player.id=who.id||state.player.id;status='signed-in'}
+    else if(remote)status='signed-in';
+   }catch(e){lastErr=(e&&e.message)||'RESTORE FAILED'}
+   say();return status==='signed-in';
+  },
+  wipe(){
+   adopt(state,blank());state.updated=Date.now();dirty=true;
+   if(status==='signed-in')api.flush();
+   say();
+  }
+ };
+ return api;
+})();
+
 let c;const canvas=document.getElementById('world'),$=id=>document.getElementById(id);c=canvas.getContext('2d');
-let mode='story',modeWaveRate=22,bossRushN=0,rushCd=0,runBosses=0,runSlain=[],skinIdx=(()=>{try{return +(localStorage.getItem('astraSkin')||0)||0}catch(e){return 0}})(),lite=false,fpsT=16,liteT=0,qtier=0,qFrames=0,qAcc=0,bossKills=0,ultCd=0,bossSp=0,tSh=0,tShMax=0,tShHit=0,vol=1,perf=false,storyOn=false,W=innerWidth,H=innerHeight,D=1,last=0,raf=0,active=false,paused=false;
+let mode='story',modeWaveRate=22,bossRushN=0,rushCd=0,runBosses=0,runSlain=[],skinIdx=ACCT.data.skin||0,lite=false,fpsT=16,liteT=0,qtier=0,qFrames=0,qAcc=0,bossKills=0,ultCd=0,bossSp=0,tSh=0,tShMax=0,tShHit=0,vol=1,perf=false,storyOn=false,W=innerWidth,H=innerHeight,D=1,last=0,raf=0,active=false,paused=false;
 // ===== GAMEPAD: left stick moves, right stick aims, A casts, B dashes, Y divine, X ultimate =====
 let padPrev={};
 function pollPad(){
@@ -735,7 +930,8 @@ let hitStop=0,hitStopCd=0,combo=0,comboT=0,helpFaded=false,troT=1,slowRun=0,fast
 const rand=(a,b)=>a+Math.random()*(b-a),clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y),TAU=Math.PI*2;
 const map={w:3000,h:2200,temple:{x:1500,y:1100,r:205}};
 let hero,asuras=[],shots=[],effects=[],sparks=[],civilians=[],buildings=[],keys={},mouse={x:W/2,y:H/2,down:false,active:false},pendingUp=0,texts=[],pickups=[],embers=[],flash=0,hpPrev=120,vibT=0,autoAim=true,device=detectDevice(),haptics=true,cityCache=null,terrainCache=null,rings=[],ghosts=[],allies=[],move={x:0,y:0},aim={x:0,y:0},camera={x:1500,y:1100},elapsed=0,wave=1,kills=0,score=0,xp=0,xpNeed=5,spawn=0,boss=null,divineCharge=100,divineCooldown=0,divine=null,toastT=0,shake=0,invuln=0,astraIndex=0,gameTime=0,audio=null,ritual=null,novas=[],gold=0,saved=0,lost=0,saints=[],tHp=800,tMax=800,tAtk=0,tToast=0,lostS=0,tension=0,guruAura=0,runBestScore=0,diffMul=1,diffMode='normal',bossBanned={},synergySeen={},
-prog=(()=>{try{return JSON.parse(localStorage.getItem('astraProg'))||{bk:0,ck:0}}catch(e){return{bk:0,ck:0}}})();
+/* prog is a view onto ACCT (declared above); nothing is read from this device */
+prog=ACCT.data.prog;
 /* ===================================================================
    DHANURVEDA — the Astra codex.
    Names, deities, classes, counters and lore follow the Nitiprakasika
@@ -1758,20 +1954,62 @@ const TROPHIES=[
  {id:'combo',n:'CHAIN MASTER',d:'Reach a 25-kill chain',c:g=>g.combo>=25},
  {id:'rush3',n:'DUELIST',d:'Beat 3 warlords in Boss Rush',c:g=>g.mode==='rush'&&g.runBosses>=3},
  {id:'endless',n:'NO END IN SIGHT',d:'Survive 6 waves in Endless',c:g=>g.mode==='endless'&&g.wave>=6}];
-let tro=(()=>{try{return JSON.parse(localStorage.getItem('astraTrophies'))||{}}catch(e){return{}}})();
-function savTro(){try{localStorage.setItem('astraTrophies',JSON.stringify(tro))}catch(e){}}
+/* ===== PLAYER ACCOUNT =========================================================
+   Progress lives on the player's account, not on this device.
+
+   Google Play Games saving is a native-Android service. The Games SDK exposes
+   it through Java (SnapshotsClient), and there is no web SDK for it -- so the
+   file cannot call it directly. What this does instead:
+
+     - an Account adapter with a storage driver behind it. If the game is
+       running inside an Android shell that exposes the Play Games bridge
+       (window.AstraAccount), progress goes to the player's Play Games
+       Saved Games snapshot. Otherwise it falls back to Google Drive sign-in
+       with the `drive.appdata` scope, which is a per-account, per-app hidden
+       folder in the player's own Drive -- the closest account-bound store
+       reachable from a browser.
+
+   Unlocks are never stored. They are derived from the counters (warlords
+   felled, clean kills, trophies), exactly like the codex counts, so the two
+   cannot drift and a tampered save cannot invent an unlock.
+============================================================================= */
+/* progress is account state: these are views onto ACCT, never this device */
+let tro=ACCT.data.tro;
+prog=ACCT.data.prog;
+function savTro(){ACCT.mutate(function(d){d.tro=tro})}
+/* the account payload is replaced on sign-in/restore: re-point the views */
+function bindAccount(){
+ tro=ACCT.data.tro; prog=ACCT.data.prog;
+ if(typeof skinIdx!=='undefined')skinIdx=ACCT.data.skin||0;
+ acctPaint();
+}
+function acctPaint(){
+ const who=document.getElementById('acctWho'),note=document.getElementById('acctNote'),btn=document.getElementById('acctBtn');
+ if(!who||!btn)return;
+ const signed=ACCT.status==='signed-in';
+ who.textContent=signed?(ACCT.data.player.name||'PLAYER')+' · '+ACCT.label:'Not signed in';
+ const bk=(ACCT.data.prog&&ACCT.data.prog.bk)||0;
+ note.textContent=signed?('Synced to your account · '+bk+' warlords felled'):'Progress is stored on your account, not this device.';
+ if(ACCT.status==='connecting')note.textContent='Connecting…';
+ else if(ACCT.status==='error')note.textContent='Account error: '+(ACCT.error||'unknown');
+ else if(ACCT.status==='unavailable')note.textContent='No account store is configured in this build.';
+ btn.textContent=signed?'SIGN OUT':'SIGN IN';
+ btn.disabled=!signed&&!ACCT.canSignIn;
+ btn.style.opacity=btn.disabled?'.45':'1';
+}
+ACCT.on(acctPaint);
 function checkTrophies(){
  if(!hero)return;const g={kills,wave,bk:prog.bk,combo,saved,hp:hero.hp,maxHp:hero.maxHp,mode,runBosses,civSaved:saved,slain:runSlain};
  for(const t of TROPHIES){if(!tro[t.id]&&t.c(g)){tro[t.id]=Date.now();savTro();
   toast('TROPHY · '+t.n);sound(1046,.3,'triangle',.05);ring(hero.x,hero.y,'#ffe28a',300);
-  try{const hi=JSON.parse(localStorage.getItem('astraHistory')||'[]');hi.push({t:Date.now(),k:'TROPHY · '+t.n,w:wave,s:score});localStorage.setItem('astraHistory',JSON.stringify(hi.slice(-40)))}catch(e){}}}}
+  ACCT.mutate(function(d){d.history.push({t:Date.now(),k:'TROPHY · '+t.n,w:wave,s:score});if(d.history.length>40)d.history=d.history.slice(-40)})}}}
 const SKINS=[{id:0,n:'VAJRA WHITE',body:'#efe8d6',trim:'#f2c14e',need:0,d:'The guardian as he is'},
  {id:1,n:'EMBER ASCETIC',body:'#e8c9a8',trim:'#e0554c',need:2,d:'Unlocked at 2 warlords slain'},
  {id:2,n:'NIGHT SAGE',body:'#b8c4d8',trim:'#7fb0ff',need:5,d:'Unlocked at 5 warlords slain'},
  {id:3,n:'GOLDEN AVATAR',body:'#ffe9b0',trim:'#ffb020',need:8,d:'Unlocked at 8 warlords slain'},
  {id:4,n:'ASURA-BOUND',body:'#d8a0b0',trim:'#8a2a3a',need:12,d:'Unlocked at 12 warlords slain'}];
 function skinOK(i){return (prog.bk||0)>=SKINS[i].need}
-function saveSet2(){try{localStorage.setItem('astraSkin',String(skinIdx));localStorage.setItem('astraMode',mode)}catch(e){}}
+function saveSet2(){ACCT.mutate(function(d){d.skin=skinIdx});try{localStorage.setItem('astraMode',mode)}catch(e){}}
 const modes=[{id:'story',name:'STORY',desc:'Waves of Asuras, a warlord every other wave'},{id:'endless',name:'ENDLESS',desc:'A warlord every wave. No mercy, no end'},{id:'rush',name:'BOSS RUSH',desc:'Warlords only, back to back. Pure duels'}];
 /* each warlord carries one astra from the codex. Only its recorded counter
    (the pratyastra) breaks it: Agneyastra answers Varunastra, and so on.
@@ -2194,7 +2432,7 @@ function drawHuman(x,y,aim,scale,body,trim,style='hero',time=0,sq=0){
 }
 /* ===== unlock progression + unique sprites ===== */
 const isUnlocked=i=>[1,1,prog.bk>=1,prog.bk>=2,prog.ck>=1,prog.bk>=3,prog.ck>=2][i];
-function onBossDown(b){runBosses++;if(b&&runSlain.indexOf(b.name)<0)runSlain.push(b.name);const was=astras.map((_,i)=>isUnlocked(i));prog.bk++;if(!b.aid)prog.ck++;try{localStorage.setItem('astraProg',JSON.stringify(prog))}catch(e){}
+function onBossDown(b){runBosses++;if(b&&runSlain.indexOf(b.name)<0)runSlain.push(b.name);const was=astras.map((_,i)=>isUnlocked(i));ACCT.mutate(function(d){d.prog.bk++;if(!b.aid)d.prog.ck++;prog=d.prog})
  const n=astras.filter((_,i)=>!was[i]&&isUnlocked(i)).map(a=>a.name);
  setTimeout(()=>{if(n.length){toast('UNLOCKED · '+n.join(' · '));sound(660,.4,'triangle',.05);novas.push({x:hero.x,y:hero.y,t:0,life:1});gold=.6;renderWeapons()}else if(b.aid&&!isUnlocked(6))toast('DIVINE AID USED · NO BRAHMA/NARAYANA PROGRESS')},1500)}
 const _e=(x,y,rx,ry,f)=>{c.fillStyle=f;c.beginPath();c.ellipse(x,y,rx,ry,0,0,TAU);c.fill()},_l=(a,b,d,e,col,w=2)=>{c.strokeStyle=col;c.lineWidth=w;c.beginPath();c.moveTo(a,b);c.lineTo(d,e);c.stroke()},_p=(pts,f)=>{c.fillStyle=f;c.beginPath();pts.forEach((p,i)=>i?c.lineTo(p[0],p[1]):c.moveTo(p[0],p[1]));c.closePath();c.fill()};
@@ -2897,9 +3135,9 @@ heroKit(hero.x,hero.y,elapsed);drawHuman(hero.x,hero.y,hero.angle,1.55*zScale(he
  // mini map
  let sm=W<=760||H<=500,mw=sm?96:116,mh=sm?68:82,ox=W-mw-(sm?9:14),oy=sm?(H>500?116:66):H-mh-14;c.fillStyle='#100b18dd';c.fillRect(ox,oy,mw,mh);c.strokeStyle='#f1c77b88';c.strokeRect(ox,oy,mw,mh);c.fillStyle='#ffe0a0';c.fillRect(ox+hero.x/map.w*mw-2,oy+hero.y/map.h*mh-2,4,4);c.fillStyle='#ff7785';for(const e of asuras)c.fillRect(ox+e.x/map.w*mw-1,oy+e.y/map.h*mh-1,2,2);if(boss){c.fillStyle='#fff';c.fillRect(ox+boss.x/map.w*mw-3,oy+boss.y/map.h*mh-3,6,6)}c.fillStyle='#7dffc8';for(const n of civilians)if(!n.rescued)c.fillRect(ox+n.x/map.w*mw-1.5,oy+n.y/map.h*mh-1.5,3,3);c.fillStyle=tHp<tMax*.4?'#ff5a4a':'#ffd98a';c.fillRect(ox+map.temple.x/map.w*mw-2.5,oy+map.temple.y/map.h*mh-2.5,5,5);
 }
-function finish(){active=false;if(mp.on&&mp.mode==='online')netSend({k:'over',by:mp.role});$('ultBtn').style.display='none';$('end').style.display='grid';$('endWave').textContent=wave;$('endKills').textContent=kills;$('endTime').textContent=clock(elapsed);let best=0;try{best=+localStorage.getItem('astraBest')||0;if(score>best){best=score;localStorage.setItem('astraBest',best)}}catch(e){best=Math.max(best,score)}
+function finish(){active=false;if(mp.on&&mp.mode==='online')netSend({k:'over',by:mp.role});$('ultBtn').style.display='none';$('end').style.display='grid';$('endWave').textContent=wave;$('endKills').textContent=kills;$('endTime').textContent=clock(elapsed);let best=ACCT.data.best||0;if(score>best){best=score;ACCT.mutate(function(d){if(score>d.best)d.best=score})}
  runBestScore=Math.max(runBestScore,score);
- try{const hs=JSON.parse(localStorage.getItem('astraHighScores')||'[]');hs.push({w:wave,s:score,t:elapsed});hs.sort((a,b)=>b.s-a.s);localStorage.setItem('astraHighScores',JSON.stringify(hs.slice(0,10)))}catch(e){}$('endText').textContent='SCORE '+score+' · BEST '+best+(tHp<=0?'. THE TEMPLE FELL. You held the district for ':'. You defended the temple district for ')+clock(elapsed)+', defeated '+kills+' Asuras and rescued '+saved+' citizens ('+lost+' lost, '+lostS+' rishis lost). The chronicles will remember this stand.';$('endTitle').innerHTML=wave>=6?'THE CITY <span>ENDURES</span>':'THE BATTLE <span>CONTINUES</span>'}
+ ACCT.mutate(function(d){d.highScores.push({w:wave,s:score,t:elapsed});d.highScores.sort((a,b)=>b.s-a.s);d.highScores=d.highScores.slice(0,10)});$('endText').textContent='SCORE '+score+' · BEST '+best+(tHp<=0?'. THE TEMPLE FELL. You held the district for ':'. You defended the temple district for ')+clock(elapsed)+', defeated '+kills+' Asuras and rescued '+saved+' citizens ('+lost+' lost, '+lostS+' rishis lost). The chronicles will remember this stand.';$('endTitle').innerHTML=wave>=6?'THE CITY <span>ENDURES</span>':'THE BATTLE <span>CONTINUES</span>'}
 function loop(t){const raw=Math.min((t-last)||16,100);fpsT=fpsT*.93+raw*.07;liteT+=raw/1000;
  // ==== adaptive quality governor: measure real ms/frame, degrade in stages ====
  qFrames++;qAcc+=raw;
@@ -2935,7 +3173,7 @@ function start(){try{killMenu()}catch(e){}initAudio();startMusic();loadAud();nav
 let storyQ=null;
 let tutT=0,tutRaf=0,tutCvs=[],howOpen=false,coachOn=false,tutPending=false,coachI=0,coachSteps=[];
 const CIT_VOICE=['Thank you!','We prayed you would come!','Save my family!','Praise the astras!','Please hurry!','We believe in you!','Do not leave us!','You are our hope!'];
-const TS={get:()=>{try{return localStorage.getItem('astraTutDone')}catch(e){return null}},set:()=>{try{localStorage.setItem('astraTutDone','1')}catch(e){}}};
+const TS={get:()=>{return ACCT.data.tutDone?'1':null},set:()=>{ACCT.mutate(function(d){d.tutDone=true})}};
 function mc(w,h,fn,z=1,oy=.82){const cv=document.createElement('canvas');cv.width=w*2;cv.height=h*2;cv.style.width=w+'px';cv.style.height=h+'px';cv.className='mc';tutCvs.push({cv,w,h,fn,z,oy});return cv}
 function miniFrame(){const eo=elapsed,cx=camera.x,cy=camera.y,ho=hero,real=c,fu=FUH;FUH=1;elapsed=tutT;if(!hero)hero={x:99999,y:0,hp:1,maxHp:1,angle:0,mv:true,fire:0};
  for(const q of tutCvs){if(!q.cv.isConnected||q.cv.offsetParent===null)continue;const g=q.cv.getContext('2d');g.setTransform(2,0,0,2,0,0);const bg=g.createLinearGradient(0,0,0,q.h);bg.addColorStop(0,'#2a1c38');bg.addColorStop(1,'#1a2a22');g.fillStyle=bg;g.fillRect(0,0,q.w,q.h);g.translate(q.w/2,q.h*q.oy);g.scale(q.z,q.z);c=g;camera.x=0;camera.y=0;try{q.fn(tutT)}catch(e){}}
@@ -2965,7 +3203,7 @@ const PAGES=[['START',()=>[hp(`<b>The goal.</b> The temple city of Bharatakshetr
 <h4>RARITY</h4><ul><li><b>Common</b> (gold): damage, cast speed, aim range, armour, speed, temple ward.</li><li><b style="color:#9fd0ff">Rare</b> (blue): Twin Cast (+1 projectile), crits, regeneration, life drain, a new rishi, longer divine aid.</li><li><b style="color:#e1b3ff">Epic</b> (purple): Surya's Blessing (hero level 4+) and Dharma's Wrath (hero level 6+).</li></ul>
 <h4>ASTRA BOONS</h4>Each astra has its own boon (about +40–60% damage and faster casting). Wind has Twin Winds and Piercing Mantra; Narayana adds +8 missiles. They only appear once that astra is unlocked.
 <h4>OTHER BLESSINGS</h4>Every 5 rescued citizens: a free boon. The Sudarshana boon (faster Ultimate) needs 3 boss kills.`)]],
-['UNLOCKS',()=>[hp(`<b>Everything that unlocks, and how.</b> Progress is saved on your device: bosses slain <b>${prog.bk}</b>, clean kills <b>${prog.ck}</b>.`),grid(astras.map((a,i)=>card(null,a.name,'Astra '+(i+1),ASU[i],[[isUnlocked(i)?'UNLOCKED':'LOCKED',isUnlocked(i)?'ok':'lk']]))),grid([card(null,'ULTIMATE','Shadow heroes','Slay 3 bosses.',[[prog.bk>=3?'UNLOCKED':'LOCKED',prog.bk>=3?'ok':'lk']]),card(null,'DIVINE AID','12 gods','All 12 gods are available from the start; the Divine Favour bar must be READY.',[['AVAILABLE','ok']]),card(null,'SHISHYA SOLDIER','Training','Rescue a citizen, keep them near the temple while at least one rishi lives, wait about 10 s. No cap.',[['IN-RUN','in']]),card(null,'MORE RISHIS','Temple','Start with 3. A new rishi joins every 2nd wave (max 5).',[['IN-RUN','in']]),card(null,'CITIZEN BLESSING','Free boon','Rescue 5 citizens.',[['IN-RUN','in']]),card(null,'EPIC BOONS','Rarity','Hero level 4 (Surya) and 6 (Dharma\'s Wrath).',[['IN-RUN','in']]),card(null,'CLEAN BOSS KILL','Counts','The boss dies and you called no god during that fight (and none was active when it spawned).',[['RULE','in']])])]],
+['UNLOCKS',()=>[hp(`<b>Everything that unlocks, and how.</b> Progress is saved on your player account: bosses slain <b>${prog.bk}</b>, clean kills <b>${prog.ck}</b>.`),grid(astras.map((a,i)=>card(null,a.name,'Astra '+(i+1),ASU[i],[[isUnlocked(i)?'UNLOCKED':'LOCKED',isUnlocked(i)?'ok':'lk']]))),grid([card(null,'ULTIMATE','Shadow heroes','Slay 3 bosses.',[[prog.bk>=3?'UNLOCKED':'LOCKED',prog.bk>=3?'ok':'lk']]),card(null,'DIVINE AID','12 gods','All 12 gods are available from the start; the Divine Favour bar must be READY.',[['AVAILABLE','ok']]),card(null,'SHISHYA SOLDIER','Training','Rescue a citizen, keep them near the temple while at least one rishi lives, wait about 10 s. No cap.',[['IN-RUN','in']]),card(null,'MORE RISHIS','Temple','Start with 3. A new rishi joins every 2nd wave (max 5).',[['IN-RUN','in']]),card(null,'CITIZEN BLESSING','Free boon','Rescue 5 citizens.',[['IN-RUN','in']]),card(null,'EPIC BOONS','Rarity','Hero level 4 (Surya) and 6 (Dharma\'s Wrath).',[['IN-RUN','in']]),card(null,'CLEAN BOSS KILL','Counts','The boss dies and you called no god during that fight (and none was active when it spawned).',[['RULE','in']])])]],
 ['MAP & TEMPLE',()=>[hp(`<b>A new map every run.</b> The temple moves and the city is rebuilt in one of six layouts: <b>Market Town</b> (grid streets), <b>Temple Ring City</b> (rings and spokes), <b>River Crossing</b> (a winding river with bridges), <b>Hamlet Clusters</b> (village groups), <b>Forest Clearing</b> (dense trees) or <b>Walled Citadel</b> (fortress walls with gates). Buildings block movement; use roads and gates.
 <h4>THE TEMPLE</h4><ul><li>Has its own health bar. Raiders and brutes break it down: at 0 you lose.</li><li>It repairs itself when no Asuras are near, faster with rishis and rescued citizens.</li><li>Its holy ring heals you while you stand inside.</li></ul>
 <h4>TIPS</h4><ul><li><b>Ctrl+D</b> opens the difficulty selector anytime. Three modes: Peaceful, Normal, Hard.</li>
@@ -3596,8 +3834,8 @@ window.previewDiff=function(m){
 function updateBestTag(){
  const el=document.getElementById('bestTag');if(!el)return;
  try{
-  const best=+localStorage.getItem('astraBest')||0;
-  const hs=JSON.parse(localStorage.getItem('astraHighScores')||'[]');
+  const best=ACCT.data.best||0;
+  const hs=ACCT.data.highScores||[];
   if(best>0){el.innerHTML='BEST SCORE: <b>'+best+'</b>'+(hs.length?' · LAST: wave '+hs[0].w+' ('+hs[0].t+'s)':'')}
  }catch(e){}
 }
@@ -3622,16 +3860,18 @@ addEventListener('keydown',e=>{if(e.code==='Enter')killMenu()},true);
 
 // run after DOM ready
 setTimeout(()=>{if(menuAlive)initMenuCanvas();buildWeaponStrip();updateBestTag()},100);
+// account restore: silent when a bridge can do it, otherwise the Records panel asks for a gesture
+try{ACCT.load().then(function(){bindAccount();updateBestTag()})}catch(e){}
 window.addEventListener('resize',()=>{if(menuAlive&&$('menu').style.display==='grid'){clearTimeout(window._mrq);window._mrq=setTimeout(initMenuCanvas,200)}});
 /* ===== END MENU ENGINE ===== */
 // ===== RECORDS / SKINS UI =====
 function openRec(){
  troT=99;const got=TROPHIES.filter(t=>tro[t.id]).length;
  $('recSummary').innerHTML='<b style="color:#ffe1a0">'+got+' / '+TROPHIES.length+'</b> trophies · '+
-   (prog.bk||0)+' warlords felled · best score '+(function(){try{return +localStorage.getItem('astraBest')||0}catch(e){return 0}})();
+   (prog.bk||0)+' warlords felled · best score '+(ACCT.data.best||0);
  $('trophyGrid').innerHTML=TROPHIES.map(t=>'<div class="rec'+(tro[t.id]?' got':'')+'"><b> '+(tro[t.id]?'★':'☆')+' '+t.n+'</b><small>'+t.d+'</small></div>').join('');
- let hs=[];try{hs=JSON.parse(localStorage.getItem('astraHighScores')||'[]')}catch(e){}
- const hist=(function(){try{return JSON.parse(localStorage.getItem('astraHistory')||'[]')}catch(e){return[]}})();
+ let hs=ACCT.data.highScores||[];
+ const hist=ACCT.data.history||[];
  $('histList').innerHTML=hs.length?hs.map(function(h,i){return '<div>'+(i+1)+'. wave <i>'+h.w+'</i> · score <i>'+h.s+'</i> · '+Math.round(h.t)+'s</div>'}).join(''):'<div>No runs recorded yet.</div>';
  if(hist.length)$('histList').innerHTML+='<div style="margin-top:8px;opacity:.75">'+hist.slice(-8).reverse().map(function(h){return '<div>'+h.k+' · wave '+h.w+'</div>'}).join('')+'</div>';
  $('records').style.display='grid';
@@ -3664,9 +3904,25 @@ $('mpCopy').onclick=function(){
  netSay('Code copied');
 };
 $('recBtn').onclick=openRec;$('recClose').onclick=function(){$('records').style.display='none'};
-$('recWipe').onclick=function(){if(!confirm('Erase all trophies, high scores and history?'))return;
- try{localStorage.removeItem('astraHighScores');localStorage.removeItem('astraHistory');localStorage.removeItem('astraTrophies');localStorage.removeItem('astraBest')}catch(e){}
- tro={};openRec();toast('RECORDS ERASED')};
+$('acctBtn').onclick=function(){
+ const b=this;
+ if(ACCT.status==='signed-in'){
+  ACCT.signOut().then(function(){bindAccount();openRec();toast('SIGNED OUT')});
+  return;
+ }
+ b.disabled=true;b.textContent='CONNECTING…';
+ ACCT.signIn().then(function(ok){
+  bindAccount();
+  if(ok){toast('ACCOUNT CONNECTED · '+ACCT.label);}
+  else{toast('CONNECT FAILED: '+(ACCT.error||'no account store'));}
+  openRec();
+ }).catch(function(e){bindAccount();toast('CONNECT FAILED: '+(e&&e.message||e))});
+};
+$('recWipe').onclick=function(){if(!confirm('Erase all trophies, high scores and history from your account?'))return;
+ // account is the only source of truth now; also purge any legacy device keys left by pre-account builds
+ ACCT.wipe();bindAccount();
+ try{['astraHighScores','astraHistory','astraTrophies','astraBest','astraProg','astraSkin','astraTutDone'].forEach(function(k){localStorage.removeItem(k)})}catch(e){}
+ openRec();toast('ACCOUNT PROGRESS ERASED')};
 function openSkins(){
  $('skinGrid').innerHTML=SKINS.map(function(s){
   const ok=skinOK(s.id);

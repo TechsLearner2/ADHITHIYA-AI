@@ -362,3 +362,41 @@ headless binary needs libnss3/libnspr4, which cannot be installed here, and
 browser downloads are blocked), so the in-game appearance is unconfirmed on
 screen. What is confirmed is that the drawing code executes and produces the
 expected output.
+
+## v10.2 Account — deleting local meta progression
+
+The request was to remove all meta progression stored on the device and keep it
+on the player's account, "connecting to Google Play". The important finding
+first: **a plain HTML file cannot talk to Google Play Games.** Saved Games is
+exposed only through the native `SnapshotsClient` in the Android SDK; there is
+no web/JS binding, and Play Games v1 is already deprecated (v1 APIs leave the
+SDK on 2026-06-15, shutdown May 2027), with v2 still Android-only. So this build
+puts one interface (`ACCT`) in front of two swappable drivers and does not
+pretend the browser half is live.
+
+| # | Bug | Cause | Fix |
+|---|-----|-------|-----|
+| 52 | Whole script failed to parse after the edit | the progress-view comment was spliced into the middle of a long comma-separated `let` chain, orphaning the declaration list, and later `prog` was re-declared with `let` | terminate the chain with `;` and assign to the existing binding; `tro` stays the only new `let` there. |
+| 53 | Boot crashed with `Cannot access 'ACCT' before initialization` | `skinIdx=ACCT.data.skin` sits in a hoisted initialiser chain near the top of the script, but `const ACCT` was declared ~700 lines below it | move the `ACCT` IIFE to immediately after `'use strict'`. Caught only by running the real page in jsdom — `node --check` passes either way. |
+| 54 | Live `prog`/`tro` views detached after any account change | `state=sanitise(state)` replaced the payload object, leaving the game's captured references pointing at the old object | `adopt(dst,src)` merges **deeply, in place**, so nested `prog`/`tro` keep their identity; every write re-checks invariants through the same path. |
+| 55 | A tampered or buggy save could invent unlocks | clamping ran only on load, so an in-session mutation could push `ck` above `bk` and stay there | `mutate()` runs `sanitise()` on every write. Unlocks still are not stored at all — `ACCT.unlocked()` is a pure function of `bk`/`ck`. |
+| 56 | Signing in to an empty account looked like a failed sign-in | `load()`/`signIn()` only reached `signed-in` when a remote save already existed | a bridge that can identify the player counts as signed in even with no snapshot yet; the empty payload is then written. |
+| 57 | A debounced save could fire after sign-out and write the wrong account | the 1200 ms timer was not cancelled on sign-out | `flush()` returns early unless `status==='signed-in'`; verified by test. |
+
+**Verified** (jsdom, real page, real drivers, with a stand-in bridge):
+
+- boot with no bridge: no errors, button disabled, panel reads "Not signed in";
+- boot with a Play Games bridge: auto-signed-in, `ASURA-SLAYER · GOOGLE PLAY GAMES`;
+- two real `onBossDown()` calls → `bk=2, ck=1`, astra 3 unlocks, save flushes `prog.bk=2`;
+- `finish()` writes the high score into the account payload;
+- a **fresh page load** against the same store restores `bk=2` and the unlock;
+- sign-out → sign-in round trip returns the same identity and payload;
+- erase-records zeroes the account payload and leaves only `astraMode` in `localStorage`;
+- browser fallback (no bridge, empty `CLIENT_ID`): `canSignIn=false`, sign-in reports "unavailable" instead of hanging, offline play and unlock derivation still work;
+- art regression: 12 sigils + 4 bosses, 0 failures.
+
+**Not verified / still limited:** no real Google account was contacted — Drive
+needs an OAuth **web** client id in `CLIENT_ID` and an authorised origin, and
+Play Games needs an Android shell that injects `window.AstraAccount`. Neither
+exists in this repository. There is also no conflict resolution: last write
+wins, because there is only ever one writer per account.
