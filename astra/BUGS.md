@@ -584,3 +584,23 @@ signed out, good token creates a private gist with `prog` in it, `bk=7` /
 unpaused with `mode='couch'` and P2 moves 132.7 px on one `KeyL`. **Not
 verified:** a live `gist`-scoped token against real GitHub (sandbox token lacks
 that scope → 403); write it up honestly until the owner tries it once.
+
+## v10.4a · start menu docking
+
+**#77 — the start menu was centred in a narrow window.**
+`#menu` docked the panel left only above 900px; `@media (max-width:899px)`
+set `justify-items:center` again. Any window narrower than 900px — a smaller
+browser, a laptop snapped to half the screen — therefore got a centred menu
+with the voxel town hidden behind it. Now down to 641px the panel keeps its
+left dock and shrinks its padding; only at ≤640px, where there is no space
+beside it for anything to look at, does it centre.
+
+**#78 — the scrim hid the thing the offset was for.**
+The overlay painted one flat radial veil, so moving the panel left never
+actually revealed the town. `#menu` now carries a left-weighted horizontal
+scrim (opaque behind the panel, thinning to 21% at the right edge), so the
+world reads beside the menu instead of behind a uniform dark wash.
+
+Geometry resolved against the parsed CSSOM for 14 viewport widths: docked and
+positive right-gap at every width from 641px to 1920px; centred only at ≤640px.
+Co-op regression re-run: `mode='couch'`, `paused=false`, P2 moved 140.6 px.
