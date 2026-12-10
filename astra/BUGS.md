@@ -400,3 +400,28 @@ needs an OAuth **web** client id in `CLIENT_ID` and an authorised origin, and
 Play Games needs an Android shell that injects `window.AstraAccount`. Neither
 exists in this repository. There is also no conflict resolution: last write
 wins, because there is only ever one writer per account.
+
+## v10.2a Account — making sign-in work for every player
+
+The goal changed from "an account exists in the architecture" to "any player can
+sign in". Two findings drove the work: `drive.appdata` is a **non-sensitive**
+scope, so a published External app needs no unverified-app warning and no
+100-user cap; and the app must not be left in **Testing** (100 users, 7-day token
+expiry) or **Personal mode** (creator only), both of which would defeat the goal.
+
+| # | Bug | Cause | Fix |
+|---|-----|-------|-----|
+| 58 | Sign-in could never succeed in a browser even with a client id | `accounts.google.com/gsi/client` was never loaded into the page — the driver called `google.accounts.oauth2.initTokenClient` against a library that did not exist | the GIS script is now fetched on demand, only when a player acts, so it costs nobody a third-party request at boot |
+| 59 | A refused Drive permission produced an unusable token | granular consent lets a player untick the Drive scope; `hasGrantedAllScopes` was never consulted | the scope list now includes `openid email profile`, and the callback rejects with *DRIVE ACCESS NOT GRANTED* when Drive was not granted |
+| 60 | An expired access token looked like a broken save | `fetch` 401 was reported as `Drive list 401` with no path forward | `fetchRetry()` clears the token, re-authorises once, retries, and otherwise reports *AUTHORIZATION EXPIRED — TAP SIGN IN AGAIN*; access tokens last about an hour, so this is routine |
+| 61 | The player was never named in the browser build | `who()` returned `null` for the Drive driver | the `id_token` payload is decoded for display only; Drive access still comes from the bearer token, so nothing is trusted from it |
+| 62 | The panel claimed "Synced" even when the last write had failed | `flush()` caught the error and the panel printed a fixed string | `synced`/`pending` getters report the true state: *Synced*, *Saving…*, or *Not synced: <reason>*. Verified by forcing a 500 on write, then letting it succeed |
+
+**Verified (jsdom, mocked Google endpoint, client id set):** no prompt at boot;
+prompt on click; file created on first save; payload read back correctly; 401
+re-authorisation; refused-consent message; failed-write message, then recovery to
+*Synced*. Existing suite re-run: 55 checks, 0 failures, art still 12 sigils +
+4 bosses.
+
+**Still unverified:** no real Google account has been used, because that requires
+the owner's OAuth client id. Setup steps are in `SETUP-ACCOUNT.md`.

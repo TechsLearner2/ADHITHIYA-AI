@@ -708,7 +708,10 @@ body.fxoff #fxGrade{display:none}
 'use strict';
 const ACCT=(function(){
  const CLIENT_ID='';                     // set to an OAuth web client id to enable Drive
- const SCOPE='https://www.googleapis.com/auth/drive.appdata';
+ /* drive.appdata is a NON-SENSITIVE scope: published, it needs no "unverified
+    app" warning and no 100-user cap, which is what lets every player sign in.
+    openid+email+profile only identify the player in the panel. */
+ const SCOPE='https://www.googleapis.com/auth/drive.appdata openid email profile';
  const FILE='astra-save.json';
  const VER=1;
 
@@ -722,7 +725,7 @@ const ACCT=(function(){
    tutDone:false,skin:0};
  }
 
- let state=blank(), status='signed-out', dirty=false, lastErr='', saveTimer=0;
+ let state=blank(), status='signed-out', dirty=false, lastErr='', saveTimer=0, savedAt=0;
 
  /* the game holds live references to prog/tro, so state is merged in place,
     deeply: replacing any object would silently detach those views */
@@ -773,19 +776,53 @@ const ACCT=(function(){
    id:'drive',label:'GOOGLE ACCOUNT',
    available:()=>!!CLIENT_ID,
    _tok:null,_tokExp:0,
+   /* the GIS library is fetched on demand: one player's sign-in should not
+      cost everyone else a third-party request at boot */
+   _lib:null,
+   _ready(){
+    if(window.google&&window.google.accounts&&window.google.accounts.oauth2)return Promise.resolve();
+    if(this._lib)return this._lib;
+    this._lib=new Promise((res,rej)=>{
+     const sc=document.createElement('script');
+     sc.src='https://accounts.google.com/gsi/client';sc.async=true;sc.defer=true;
+     sc.onload=()=>res();sc.onerror=()=>{this._lib=null;rej(new Error('Could not reach Google sign-in'))};
+     document.head.appendChild(sc);
+    });
+    return this._lib;
+   },
    load(){
-    return new Promise((res,rej)=>{
+    return new Promise(async (res,rej)=>{
+     try{await this._ready()}catch(e){return rej(e)}
      if(!window.google||!window.google.accounts||!window.google.accounts.oauth2)return rej(new Error('Google sign-in script did not load'));
      const cli=google.accounts.oauth2.initTokenClient({client_id:CLIENT_ID,scope:SCOPE,
-      callback:t=>{if(t&&t.access_token){this._tok=t.access_token;this._tokExp=Date.now()+(+t.expires_in||3000)*1000;res(t.access_token)}else rej(new Error('no token'))},
+      callback:t=>{
+       if(!t||!t.access_token)return rej(new Error('SIGN-IN CANCELLED'));
+       /* granular consent: the player can tick only some boxes. Without the
+          Drive scope there is nowhere to save, so say so plainly. */
+       try{if(google.accounts.oauth2.hasGrantedAllScopes&&!google.accounts.oauth2.hasGrantedAllScopes(t,'https://www.googleapis.com/auth/drive.appdata'))
+         return rej(new Error('DRIVE ACCESS NOT GRANTED'))}catch(e){}
+       this._tok=t.access_token;this._idJwt=t.id_token||'';this._tokExp=Date.now()+(+t.expires_in||3000)*1000;res(t.access_token)},
       error_cb:e=>rej(new Error(e&&e.type||'sign-in failed'))});
      cli.requestAccessToken();
     });
    },
    async ensure(){if(this._tok&&Date.now()<this._tokExp-30000)return this._tok;return this.load()},
+   /* access tokens last about an hour; a 401 means re-authorise, not "your save
+      is broken". Only an explicit user gesture may re-open the prompt. */
+   async fetchRetry(url,opts){
+    let tk=await this.ensure();
+    let r=await fetch(url,Object.assign({},opts,{headers:Object.assign({},(opts||{}).headers,{Authorization:'Bearer '+tk})}));
+    if(r.status===401){
+     this._tok=null;this._tokExp=0;
+     try{tk=await this.ensure()}catch(e){throw new Error('AUTHORIZATION EXPIRED — TAP SIGN IN AGAIN')}
+     r=await fetch(url,Object.assign({},opts,{headers:Object.assign({},(opts||{}).headers,{Authorization:'Bearer '+tk})}));
+     if(r.status===401)throw new Error('AUTHORIZATION EXPIRED — TAP SIGN IN AGAIN');
+    }
+    return r;
+   },
    async read(){
     const tk=await this.ensure();
-    const r=await fetch('https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&q=name%3D%27'+encodeURIComponent(FILE)+'%27&fields=files(id,modifiedTime)',{headers:{Authorization:'Bearer '+tk}});
+    const r=await this.fetchRetry('https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&q=name%3D%27'+encodeURIComponent(FILE)+'%27&fields=files(id,modifiedTime)',{headers:{Authorization:'Bearer '+tk}});
     if(!r.ok)throw new Error('Drive list '+r.status);
     const j=await r.json();const f=(j.files||[])[0];
     if(!f)return null;
@@ -806,7 +843,17 @@ const ACCT=(function(){
     const j=await r.json();if(j&&j.id)this._fid=j.id;
     return true;
    },
-   async who(){return null},
+   /* the id_token is a JWT; its payload carries the player's name. Decoding it
+      here is only for display -- Drive access is authorised by the bearer token,
+      so nothing is trusted from this value. */
+   async who(){
+    try{
+     const seg=(this._idJwt||'').split('.')[1];if(!seg)return null;
+     const pad=seg.replace(/-/g,'+').replace(/_/g,'/');
+     const j=JSON.parse(decodeURIComponent(escape(atob(pad+'='.repeat((4-pad.length%4)%4)))));
+     return {name:j.name||j.email||'',id:j.sub||''};
+    }catch(e){return null}
+   },
    async signIn(){await this.load();return true},
    async signOut(){this._tok=null;this._tokExp=0;this._fid=null;
     try{if(window.google&&google.accounts&&google.accounts.oauth2)google.accounts.oauth2.revoke(this._tok)}catch(e){}}
@@ -825,6 +872,8 @@ const ACCT=(function(){
   get status(){return status},
   get error(){return lastErr},
   get label(){return driver().label},
+  get synced(){return status==='signed-in'&&!dirty&&!lastErr},
+  get pending(){return dirty},
   get canSignIn(){return driver().available()&&driver().id!=='playgames'?true:driver().available()},
   on(fn){listeners.push(fn);return()=>{const i=listeners.indexOf(fn);if(i>=0)listeners.splice(i,1)}},
 
@@ -865,7 +914,7 @@ const ACCT=(function(){
    if(status!=='signed-in')return false;
    const d=driver();
    if(!d.available())return false;
-   try{await d.write(JSON.stringify(state));dirty=false;say();return true}
+   try{await d.write(JSON.stringify(state));dirty=false;savedAt=Date.now();lastErr='';say();return true}
    catch(e){lastErr=(e&&e.message)||'SAVE FAILED';say();return false}
   },
   async load(){
@@ -1989,7 +2038,10 @@ function acctPaint(){
  const signed=ACCT.status==='signed-in';
  who.textContent=signed?(ACCT.data.player.name||'PLAYER')+' · '+ACCT.label:'Not signed in';
  const bk=(ACCT.data.prog&&ACCT.data.prog.bk)||0;
- note.textContent=signed?('Synced to your account · '+bk+' warlords felled'):'Progress is stored on your account, not this device.';
+ if(signed){
+  note.textContent=ACCT.synced?('Synced to your account · '+bk+' warlords felled')
+                              :(ACCT.pending?'Saving…':('Not synced: '+(ACCT.error||'will retry')));
+ }else note.textContent='Progress is stored on your account, not this device.';
  if(ACCT.status==='connecting')note.textContent='Connecting…';
  else if(ACCT.status==='error')note.textContent='Account error: '+(ACCT.error||'unknown');
  else if(ACCT.status==='unavailable')note.textContent='No account store is configured in this build.';
