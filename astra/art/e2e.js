@@ -1,7 +1,8 @@
 // Extract the ARTX factory from the REAL game file and exercise it exactly
 // as the game does: one instance bound to the render context, one per sigil.
-const fs=require('fs');const L=require('/tmp/art/lib.js');
-const html=fs.readFileSync('/home/user/ADHITHIYA-AI/astra/ASTRA_The_Asura_War_v7.html','utf8');
+const fs=require('fs'),path=require('path');
+const L=require(path.join(__dirname,'lib.js'));
+const html=fs.readFileSync(path.join(__dirname,'..','ASTRA_The_Asura_War_v7.html'),'utf8');
 
 const a=html.indexOf('function ARTX(c){');
 if(a<0){ console.log('FACTORY NOT FOUND IN FILE'); process.exit(1) }
@@ -52,4 +53,6 @@ bnames.forEach((n,i)=>{
   g.fillText(n,i*290+123,672);
 });
 console.log('sigils:',keys.length,'bosses:',bnames.length,'failures:',fails);
-out.cv.toFile('/tmp/render/e2e.png').then(()=>console.log('E2E RENDER OK'),e=>console.log('ERR',e.message));
+const outDir=path.join(__dirname,'..','..','render');
+try{fs.mkdirSync(outDir,{recursive:true})}catch(e){}
+out.cv.toFile(path.join(outDir,'e2e.png')).then(()=>console.log('E2E RENDER OK'),e=>console.log('ERR',e.message));

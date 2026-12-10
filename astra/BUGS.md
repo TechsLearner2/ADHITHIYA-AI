@@ -425,3 +425,25 @@ re-authorisation; refused-consent message; failed-write message, then recovery t
 
 **Still unverified:** no real Google account has been used, because that requires
 the owner's OAuth client id. Setup steps are in `SETUP-ACCOUNT.md`.
+
+## v10.2b — the "laggy and broken" report
+
+Reported after the game went live on GitHub Pages. Established first, so the
+report could be taken seriously: the deployed file was byte-identical to the
+local build (1,123,366 bytes), the page booted with **zero** JS errors, START
+worked, and the frame loop was byte-for-byte unchanged from v10.1 — the only
+edit inside it was the tutorial flag. So this was not a wiring fault.
+
+Three real defects were found by looking rather than guessing.
+
+| # | Bug | Cause | Fix |
+|---|-----|-------|-----|
+| 63 | Stutter on phones, worst right after scrolling or the address bar moving | mobile Safari/Chrome fire `resize` continuously while the URL bar collapses, and the handler reallocated the canvas backing store **every time** (`canvas.width=…`), discarding the surface. At DPR 2–3 that is a large reallocation per event, and it lands exactly when the player taps to start. | `resizeSoon()` coalesces to at most one real resize per animation frame |
+| 64 | A hitch at the moment you press PLAY | `start()` decoded **0.51 MB** of embedded MP3 (shield 112 KB, chakra 162 KB, durga 134 KB, hanuman 116 KB) synchronously before the first frame | decode is deferred 80 ms so the first frame renders immediately |
+| 65 | The art regression test could not be re-run from the repo | `astra/art/e2e.js` hard-coded `/tmp/art/lib.js` and `/tmp/render/e2e.png`, left over from the session that built it — the test only ever passed in that one sandbox | paths are now relative to `__dirname` |
+
+**Not a bug, and now stated plainly in the UI:** with no account signed in,
+progress does not persist across a reload. That is the requested design —
+meta progression was deleted from the device — but the previous build gave no
+warning, so a player could lose a good run and reasonably call it broken. See
+#66.

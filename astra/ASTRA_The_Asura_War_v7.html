@@ -963,7 +963,16 @@ function pollPad(){
  if(edge('lb',b(4)))selectAstra((astraIndex+astras.length-1)%astras.length);
  if(edge('rb',b(5)))selectAstra((astraIndex+1)%astras.length);
 }
-function resize(){D=Math.min(devicePixelRatio||1,perf?1:qtier>=2?1.25:2);W=innerWidth;H=innerHeight;if(canvas.width!==W*D||canvas.height!==H*D){canvas.width=W*D;canvas.height=H*D}c.setTransform(D,0,0,D,0,0)}addEventListener('resize',resize);resize();
+function resize(){D=Math.min(devicePixelRatio||1,perf?1:qtier>=2?1.25:2);W=innerWidth;H=innerHeight;if(canvas.width!==W*D||canvas.height!==H*D){canvas.width=W*D;canvas.height=H*D}c.setTransform(D,0,0,D,0,0)}/* mobile Safari/Chrome fire 'resize' repeatedly while the address bar
+   collapses; reallocating the canvas backing store each time stalls the loop.
+   Coalesce to at most one real resize per frame. */
+let rzPending=0;
+function resizeSoon(){
+ if(rzPending)return;rzPending=1;
+ const run=function(){rzPending=0;resize()};
+ if(typeof requestAnimationFrame==='function')requestAnimationFrame(run);else setTimeout(run,16);
+}
+addEventListener('resize',resizeSoon);resize();
 function detectDevice(){
  const ua=navigator.userAgent||'';
  const touch=(navigator.maxTouchPoints||0)>0||'ontouchstart' in window;
@@ -3213,7 +3222,7 @@ function loop(t){const raw=Math.min((t-last)||16,100);fpsT=fpsT*.93+raw*.07;lite
  }
  if(liteT>1.5&&active){liteT=0;if(elapsed>5){if(fpsT>24&&!lite){lite=true;toast('SMOOTH MODE ON · FEWER EFFECTS');fpsT=16}if(fpsT>30&&!perf){perf=true;resize()}}}
  let dt=Math.min(Math.max((t-last)/1000,0)||0,.033);last=t;try{if(active&&!paused&&!ritual){try{pollPad()}catch(e){}}update(dt);draw()}catch(err){console.error(err,err&&err.stack)}raf=requestAnimationFrame(loop)}
-function start(){try{killMenu()}catch(e){}initAudio();startMusic();loadAud();navigator.wakeLock&&navigator.wakeLock.request('screen').catch(()=>{});try{if(TTS.ok){const u=new SpeechSynthesisUtterance(' ');u.volume=0;speechSynthesis.speak(u)}}catch(e){}reset();active=true;paused=false;$('menu').style.display='none';$('end').style.display='none';$('hud').style.display='block';$('mobile').style.display=(device.touch&&!device.pad)?'block':'none';{const hh=document.getElementById('help');if(hh)hh.style.display=$('mobile').style.display==='block'?'none':''}last=performance.now();if(!raf)raf=requestAnimationFrame(loop);
+function start(){try{killMenu()}catch(e){}initAudio();startMusic();setTimeout(loadAud,80);navigator.wakeLock&&navigator.wakeLock.request('screen').catch(()=>{});try{if(TTS.ok){const u=new SpeechSynthesisUtterance(' ');u.volume=0;speechSynthesis.speak(u)}}catch(e){}reset();active=true;paused=false;$('menu').style.display='none';$('end').style.display='none';$('hud').style.display='block';$('mobile').style.display=(device.touch&&!device.pad)?'block':'none';{const hh=document.getElementById('help');if(hh)hh.style.display=$('mobile').style.display==='block'?'none':''}last=performance.now();if(!raf)raf=requestAnimationFrame(loop);
  /* the opening chapter: this was authored but nothing ever called it */
  setTimeout(()=>{try{story('v0')}catch(e){}},520);   // queued behind the coach tour if one starts
  {const h=$('help');if(h)h.textContent=device.touch
