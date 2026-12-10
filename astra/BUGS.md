@@ -341,3 +341,24 @@ with the weapon stowed sets `broken` and fires the pacify toast.
 **Discrimination re-tested after #45/#47** (fresh run, wrong astra chosen before the ward
 rises so it cannot be pre-broken): NAGASTRA against Tataka's Nagapasha →
 `warded=true`, 0 damage. AGNEYASTRA against the same ward → broken, damage flows.
+
+---
+
+## v10.1 Sigils — adding real art
+
+Twelve hand-built deity sigils and four dedicated warlord bodies, drawn as
+paths and gradients rather than raster sprites, so the single-file build stays
+a single file. Two bugs came out of wiring them in.
+
+| # | Bug | Cause | Fix |
+|---|-----|-------|-----|
+| 50 | Every sigil drew onto the game canvas instead of its own | the art functions closed over a captured context variable. Reassigning that variable from outside cannot reach a closure that already captured it by value: `c = g` did nothing, so all twelve plates drew over the running game. | the art module is now a factory, `ARTX(c)`, so the context is a genuine closure variable passed at construction. Each sigil builds its own instance. |
+| 51 | The minifier ate a line of code | line comments were joined onto the next line before the newlines were removed, so `// note` swallowed the following statement. Only visible as "everything after plate() vanished". | strip line comments while newlines still terminate them, then block comments, then collapse. |
+
+**Verified:** extracted the factory from the shipped file and ran it against
+real canvases — 12 sigils and 4 bosses, 0 failures. That is a render-path test,
+not a gameplay test: the browser could not be run in this environment (the
+headless binary needs libnss3/libnspr4, which cannot be installed here, and
+browser downloads are blocked), so the in-game appearance is unconfirmed on
+screen. What is confirmed is that the drawing code executes and produces the
+expected output.
