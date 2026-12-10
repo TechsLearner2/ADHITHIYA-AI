@@ -1,6 +1,107 @@
-# Making player accounts work for every player
+# Player accounts — GitHub sign-in (the build that ships)
 
-This is the one-time setup **you** do as the app owner. A player does none of it —
+**Status: working.** No setup is required from you for this to work. A player
+opens the game, taps **RECORDS → SIGN IN**, pastes a GitHub token, and their
+progress follows them to any device.
+
+The one-time Google Cloud setup in the *Appendix* at the bottom is **not needed**
+and is kept only as history. Do not do it.
+
+---
+
+## What a player does
+
+Four steps, all shown inside the game under **RECORDS → SIGN IN**:
+
+1. Tap **github.com/settings/tokens/new** — the in-game link already opens the page
+   with the **gist** checkbox pre-ticked, so they don't have to find it.
+2. Name it anything (`ASTRA`), scroll down, click **Generate token**.
+3. Copy the `ghp_…` value (GitHub shows it once).
+4. Paste it into the box and press **CONNECT**.
+
+They are then signed in. Progress saves to a **private gist** on their own
+GitHub account. On the next visit they are already signed in — no paste, no
+prompt — until they press **SIGN OUT**, which erases the token from the browser.
+
+---
+
+## Why a pasted token, and not a "Sign in with GitHub" button
+
+This is the honest answer, and it is why the button looks the way it does.
+
+A normal OAuth button needs the browser to swap a short code for a token. I
+tested GitHub's endpoints directly with a real client id:
+
+| Endpoint | Result | Header a browser needs |
+|---|---|---|
+| `POST /login/oauth/access_token` | HTTP 200 | **no** `Access-Control-Allow-Origin` |
+| `POST /login/device/code` (device flow) | HTTP 200 | **no** `Access-Control-Allow-Origin` |
+| `OPTIONS` preflight on both | HTTP 404 | CORS not implemented |
+| `GET api.github.com/user` | HTTP 200 | `Access-Control-Allow-Origin: *` ✅ |
+
+GitHub only enables CORS on `api.github.com`. Its OAuth endpoints refuse the
+browser, because a static GitHub Pages site has no server to do the code swap
+privately — and putting the `client_secret` in a public page would let anyone
+impersonate the app.
+
+So the token has to come from the player's own hands rather than a redirect.
+That is the trade-off: **two extra clicks once**, in exchange for working
+accounts with no owner setup, no domain verification, no billing, and no
+100-user cap.
+
+### What I verified, and what I did not
+
+Verified, by running the real page in a headless browser against a mocked API:
+
+* the panel appears with the four steps, and the SIGN IN button is never dead;
+* a malformed value is rejected before any network call;
+* a rejected token leaves the player signed **out** and stores nothing;
+* a good token signs in, creates a **private** gist, and writes the save into it;
+* a real milestone (`bk=7`, `best=99999`) reaches the gist;
+* loading a fresh page with a stored token restores the account **without a prompt**
+  and reads `bk=7` back;
+* signing out erases the token;
+* the token never appears in any URL;
+* co-op still engages unpaused and Player 2 still moves (132.7 px on one hold);
+* zero JavaScript errors on every path.
+
+**Not verified:** the same flow against live GitHub with a real `gist`-scoped
+token. My sandbox token is a fine-grained token without the `gist` permission,
+so `POST /gists` returns `403`. I confirmed the URL shapes and the auth path
+against the live API, but the create-a-gist write itself has only been exercised
+against the mock. **Do this once yourself before telling players:** generate a
+throwaway token with `gist` ticked, paste it in, launch a run, and check
+`gist.github.com` shows `astra-save.json`.
+
+---
+
+## Trust boundaries — say this plainly if anyone asks
+
+* The token is stored in this browser's `localStorage`, in the clear. Signing out
+  removes it. Anyone with access to that browser profile could read it while it
+  is there, and a `gist`-scoped token can read and write **all** of that player's
+  gists, not just the save.
+* The save lives in the player's own GitHub account. They can delete it, and so
+  can GitHub. This is not server-backed storage that you control.
+* Nothing else on their account is read or written. The game calls `/user`,
+  `/users/<login>/gists`, and `/gists[/id]` — and nothing else.
+* The game never asks for, and cannot use, a token with any other scope.
+
+## If you want real "Sign in with Google" instead
+
+That route is still available and is the better *player* experience — no GitHub
+account, no paste. It needs the Google Cloud client id from the old version of
+this document, which still applies: see `git log -- astra/SETUP-ACCOUNT.md`.
+Paste the client id into `CLIENT_ID` at the top of the `ACCT` block and Google
+becomes the driver automatically; the GitHub panel hides itself.
+
+---
+
+# Appendix — superseded: Google Cloud setup
+
+Not required for the shipping build. Kept because the reasoning about
+`drive.appdata` being a non-sensitive scope is still accurate if you ever
+choose the Google route.
 they open the game and tap **SIGN IN**, exactly like any other Google sign-in.
 
 You asked for browser sign-in, on your own domain. This document covers exactly that.

@@ -555,3 +555,32 @@ to *No account store is configured in this build.*; zero JS errors.
 
 **Still not verified:** real internet multiplayer needs two browsers and WebRTC
 signalling, which the sandbox cannot do. The couch path is fully exercised.
+
+## v10.4 · GitHub sign-in
+
+**#74 — SIGN IN did nothing for every player.**
+`CLIENT_ID` was `''`, so `ACCT.canSignIn` was false forever and the button only
+toasted "not configured". That is a truthful message but not a working feature.
+Sign-in is now real, with no owner setup: the GitHub gist driver
+(`drivers.github`) signs the player in by verifying a pasted token against
+`GET /user`, then stores the save in a **private** gist on their own account.
+
+**#75 — the OAuth button this replaced cannot exist on GitHub Pages.**
+Measured with a real client id: `POST /login/oauth/access_token` and
+`POST /login/device/code` both return HTTP 200 but send **no**
+`Access-Control-Allow-Origin`; their preflights return 404. Only
+`api.github.com` is CORS-enabled. A pasted token is therefore the design, not a
+shortcut — documented in `SETUP-ACCOUNT.md` with the measurements.
+
+**#76 — the token is never placed in a URL.**
+Gists are located via `GET /users/<login>/gists` and addressed by id, so no
+`?access_token=` ever appears in a request line, a referrer, or a log.
+
+Verified (jsdom, mocked API, real page): panel + steps render, SIGN IN never
+disabled, malformed input rejected offline, bad token stores nothing and stays
+signed out, good token creates a private gist with `prog` in it, `bk=7` /
+`best=99999` persist, a fresh page restores the session with no prompt and reads
+`bk=7` back, sign-out erases the token, zero JS errors. Regression: co-op enters
+unpaused with `mode='couch'` and P2 moves 132.7 px on one `KeyL`. **Not
+verified:** a live `gist`-scoped token against real GitHub (sandbox token lacks
+that scope → 403); write it up honestly until the owner tries it once.

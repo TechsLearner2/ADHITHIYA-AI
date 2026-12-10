@@ -676,6 +676,21 @@ body.fxoff #fxGrade{display:none}
    </div>
    <button class="mbtn2" id="acctBtn" style="min-width:120px">SIGN IN</button>
   </div>
+  <div id="ghPanel" style="display:none;margin-top:11px;padding-top:10px;border-top:1px solid #ffffff14">
+   <div style="font-size:10px;letter-spacing:.12em;color:#9fb4d0">CONNECT YOUR GITHUB ACCOUNT</div>
+   <div style="font-size:10px;color:#8fa2bb;margin-top:6px;line-height:1.7">
+    1 · Open <a href="https://github.com/settings/tokens/new?scopes=gist&amp;description=ASTRA%20save" target="_blank" rel="noopener" style="color:#ffe1a0;text-decoration:underline">github.com/settings/tokens/new</a> — a new tab with the right box already ticked<br>
+    2 · Name it <b style="color:#c9d6e6">ASTRA</b>, leave <b style="color:#c9d6e6">gist</b> ticked, scroll down, click <b style="color:#c9d6e6">Generate token</b><br>
+    3 · Copy the <b style="color:#c9d6e6">ghp_…</b> value it shows once<br>
+    4 · Paste it here
+   </div>
+   <div style="display:flex;gap:6px;margin-top:9px;flex-wrap:wrap">
+    <input id="ghTok" type="password" autocomplete="off" spellcheck="false" placeholder="ghp_…" aria-label="GitHub token" style="flex:1;min-width:150px;background:#0b1220;border:1px solid #ffffff26;border-radius:8px;padding:8px 10px;color:#dce8f7;font:11px ui-monospace,SFMono-Regular,monospace;outline:none">
+    <button class="mbtn2" id="ghGo" style="min-width:92px">CONNECT</button>
+   </div>
+   <div id="ghErr" style="display:none;font-size:10px;color:#ffbbaa;margin-top:7px;line-height:1.5"></div>
+   <div style="font-size:9px;color:#63768c;margin-top:7px;line-height:1.6">Kept in this browser only, erased when you sign out. Your save goes to a <b>private</b> gist on your account — never a device. Nothing else on your GitHub is read or touched.</div>
+  </div>
  </div>
  <div class="rec-row" id="trophyGrid"></div>
  <div class="menu-rule" style="margin:14px 0 6px"></div>
@@ -863,12 +878,100 @@ const ACCT=(function(){
    async signIn(){await this.load();return true},
    async signOut(){this._tok=null;this._tokExp=0;this._fid=null;
     try{if(window.google&&google.accounts&&google.accounts.oauth2)google.accounts.oauth2.revoke(this._tok)}catch(e){}}
+  },
+  /* GitHub gist: unlimited private storage on the player's own account.
+     A token is pasted rather than fetched by OAuth, because GitHub's OAuth
+     token and device-code endpoints send no Access-Control-Allow-Origin --
+     a static page has no backend to exchange the code through. api.github.com
+     does send the header, so every call below works from the browser. The
+     token is never put in a URL: gists are found through the API instead. */
+  github:{
+   id:'github',label:'GITHUB ACCOUNT',
+   available:()=>true,
+   KEY:'astraGhTok',GHFILE:'astra-save.json',DESC:'ASTRA · THE ASURA WAR save (do not delete)',
+   api:'https://api.github.com',
+   _tok:'',_user:null,_gid:null,
+   token(){if(this._tok)return this._tok;try{this._tok=localStorage.getItem(this.KEY)||''}catch(e){this._tok=''}return this._tok},
+   setToken(t){this._tok=t||'';try{t?localStorage.setItem(this.KEY,t):localStorage.removeItem(this.KEY)}catch(e){}},
+   async req(path,opts){
+    const tk=this.token();
+    if(!tk)throw new Error('NOT CONNECTED');
+    const h=Object.assign({'Accept':'application/vnd.github+json','Authorization':'Bearer '+tk},(opts||{}).headers||{});
+    if((opts||{}).body)h['Content-Type']='application/json';
+    let r;
+    try{r=await fetch(this.api+path,Object.assign({},opts,{headers:h}))}
+    catch(e){throw new Error('CANNOT REACH GITHUB — CHECK YOUR CONNECTION')}
+    if(r.status===401)throw new Error('TOKEN REJECTED — IT WAS COPIED WRONG OR ALREADY DELETED');
+    if(r.status===403){
+     const j=await r.json().catch(()=>null);
+     const sc=String((j&&j.message)||'');
+     if(/rate limit/i.test(sc))throw new Error('GITHUB RATE LIMIT REACHED — TRY AGAIN LATER');
+     throw new Error('TOKEN LACKS THE gist PERMISSION'+(sc?' ('+sc.slice(0,60)+')':''));
+    }
+    if(r.status===404)throw new Error('NOT FOUND');
+    if(!r.ok)throw new Error('GITHUB '+r.status);
+    return r;
+   },
+   async who(){
+    if(this._user)return this._user;
+    const r=await this.req('/user');
+    const j=await r.json();
+    this._user={name:j.login||'',id:String(j.id||'')};
+    return this._user;
+   },
+   /* the token IS the sign-in: verify it before claiming to be connected */
+   async verify(t){
+    this.setToken(t);
+    this._user=null;this._gid=null;
+    try{await this.who();return true}
+    catch(e){this.setToken('');throw e}
+   },
+   async find(){
+    if(this._gid)return this._gid;
+    const u=await this.who();
+    let page=1;
+    while(page<=3){
+     const r=await this.req('/users/'+encodeURIComponent(u.name)+'/gists?per_page=100&page='+page);
+     const list=await r.json();
+     const hit=(list||[]).find(g=>g&&g.files&&g.files[this.GHFILE]);
+     if(hit){this._gid=hit.id;return this._gid}
+     if(!Array.isArray(list)||list.length<100)break;
+     page++;
+    }
+    return null;
+   },
+   async read(){
+    const id=await this.find();
+    if(!id)return null;
+    const r=await this.req('/gists/'+id);
+    const j=await r.json();
+    const f=j&&j.files&&j.files[this.GHFILE];
+    if(!f)return null;
+    let txt=f.content;
+    if(f.truncated&&f.raw_url){const rr=await fetch(f.raw_url);if(!rr.ok)throw new Error('GIST READ '+rr.status);txt=await rr.text()}
+    try{return JSON.parse(txt)}catch(e){throw new Error('SAVED DATA IS UNREADABLE')}
+   },
+   async write(txt){
+    const body=JSON.stringify({description:this.DESC,files:{[this.GHFILE]:{content:txt}}});
+    const id=await this.find();
+    if(id)await this.req('/gists/'+id,{method:'PATCH',body});
+    else{
+     const r=await this.req('/gists',{method:'POST',body:JSON.stringify({description:this.DESC,public:false,files:{[this.GHFILE]:{content:txt}}})});
+     const j=await r.json();this._gid=j.id;
+    }
+    return true;
+   },
+   async signIn(t){return this.verify(t)},
+   async signOut(){this._tok='';this._user=null;this._gid=null;this.setToken('')}
   }
  };
 
  function driver(){
   if(drivers.playgames.available())return drivers.playgames;
-  return drivers.drive;
+  /* a pasted token means the player already answered the question; prefer it */
+  if(drivers.github.token())return drivers.github;
+  if(CLIENT_ID)return drivers.drive;
+  return drivers.github;
  }
  function say(){for(const f of listeners){try{f(status,lastErr)}catch(e){}}}
 
@@ -881,18 +984,21 @@ const ACCT=(function(){
   get synced(){return status==='signed-in'&&!dirty&&!lastErr},
   get pending(){return dirty},
   get canSignIn(){return driver().available()&&driver().id!=='playgames'?true:driver().available()},
+  /* a driver that needs proof before it can sign in (pasted token = GitHub) */
+  get needsToken(){const d=driver();return d.id==='github'},
+  helper(){return driver().id==='github'?'gh':''},
   on(fn){listeners.push(fn);return()=>{const i=listeners.indexOf(fn);if(i>=0)listeners.splice(i,1)}},
 
   /* unlocks are a pure function of the counters -- never stored */
   unlocked(){return {astra:[1,1,state.prog.bk>=1,state.prog.bk>=2,state.prog.ck>=1,state.prog.bk>=3,state.prog.ck>=2],
                      skinNeed:[0,2,5,8,12]}},
 
-  async signIn(){
+  async signIn(token){
    const d=driver();
    if(!d.available()){lastErr='NO ACCOUNT STORE IN THIS BUILD';status='unavailable';say();return false}
    status='connecting';lastErr='';say();
    try{
-    await d.signIn();
+    await d.signIn(token);
     const remote=await d.read().catch(e=>{if(String(e.message).indexOf('404')<0)throw e;return null});
     const local=null;   // nothing local to merge: progress is account-only
     adopt(state,remote?sanitise(remote):blank());
@@ -928,6 +1034,8 @@ const ACCT=(function(){
    const d=driver();
    if(!d.available()){status='signed-out';say();return false}
    if(d.id==='drive'){status='signed-out';say();return false}   // Drive needs a user gesture
+   /* a stored GitHub token can restore the session at boot without a prompt */
+   if(d.id==='github'&&!d.token()){status='signed-out';say();return false}
    try{
     const remote=await d.read();
     if(remote)adopt(state,sanitise(remote));
@@ -2025,7 +2133,7 @@ function acctPaint(){
  }else note.textContent='Progress is stored on your account, not this device.';
  if(ACCT.status==='connecting')note.textContent='Connecting…';
  else if(ACCT.status==='error')note.textContent='Account error: '+(ACCT.error||'unknown');
- else if(ACCT.status==='unavailable')note.textContent='No account store is configured in this build.';
+ else if(ACCT.status==='unavailable')note.textContent='Sign-in is unavailable in this browser (storage is blocked).';
  btn.textContent=signed?'SIGN OUT':'SIGN IN';
  /* A disabled button that explains nothing is indistinguishable from a broken
     one. When there is no account store we keep it reachable and make the click
@@ -2034,6 +2142,12 @@ function acctPaint(){
  btn.disabled=false;
  btn.style.opacity=(signed||ready)?'1':'.62';
  btn.title=ready?'':(ACCT.status==='unavailable'?'No account store configured yet':'Sign-in is not configured yet');
+ /* GitHub needs the player to paste a token, so the panel asks for it in place
+    rather than leaving a button that appears to do nothing */
+ const gp=document.getElementById('ghPanel');
+ if(gp)gp.style.display=(!signed&&ACCT.helper()==='gh')?'block':'none';
+ const ge=document.getElementById('ghErr');
+ if(ge&&signed)ge.style.display='none';
 }
 ACCT.on(acctPaint);
 /* the end screen must never overstate or understate what happened to the run */
@@ -3997,7 +4111,13 @@ $('recBtn').onclick=openRec;$('recClose').onclick=function(){$('records').style.
 $('acctBtn').onclick=function(){
  const b=this;
  if(ACCT.status==='signed-in'){
-  ACCT.signOut().then(function(){bindAccount();openRec();toast('SIGNED OUT')});
+  ACCT.signOut().then(function(){bindAccount();openRec();toast('SIGNED OUT · TOKEN ERASED')});
+  return;
+ }
+ if(ACCT.helper()==='gh'){
+  /* the panel is already open with the steps; the button just points at it */
+  const inp=document.getElementById('ghTok');
+  if(inp){inp.focus();inp.scrollIntoView({block:'nearest'})}
   return;
  }
  if(!ACCT.canSignIn){
@@ -4013,6 +4133,41 @@ $('acctBtn').onclick=function(){
   openRec();
  }).catch(function(e){bindAccount();toast('CONNECT FAILED: '+(e&&e.message||e))});
 };
+/* ---- paste a GitHub token and prove it before trusting it ---------------- */
+function ghSay(msg,bad){
+ const el=document.getElementById('ghErr');if(!el)return;
+ el.textContent=msg||'';
+ el.style.display=msg?'block':'none';
+ el.style.color=bad?'#ffbbaa':'#8fa2bb';
+}
+function ghConnect(){
+ const inp=document.getElementById('ghTok'),go=document.getElementById('ghGo');
+ if(!inp||!go)return;
+ const raw=(inp.value||'').trim();
+ if(!raw){ghSay('PASTE THE TOKEN FIRST',true);inp.focus();return}
+ if(!/^(gh[pousr]_|github_pat_)[A-Za-z0-9_]{10,}$/.test(raw)){
+  ghSay('THAT DOES NOT LOOK LIKE A GITHUB TOKEN — IT SHOULD START WITH ghp_',true);
+  return;
+ }
+ go.disabled=true;go.textContent='CHECKING…';ghSay('CHECKING THE TOKEN WITH GITHUB…',false);
+ ACCT.signIn(raw).then(function(ok){
+  go.disabled=false;go.textContent='CONNECT';
+  if(ok){
+   inp.value='';ghSay('',false);
+   bindAccount();openRec();
+   toast('SIGNED IN AS '+(ACCT.data.player.name||'PLAYER'));
+  }else{
+   ghSay((ACCT.error||'COULD NOT CONNECT').toUpperCase(),true);
+   bindAccount();
+  }
+ }).catch(function(e){
+  go.disabled=false;go.textContent='CONNECT';
+  ghSay(String((e&&e.message)||e).toUpperCase(),true);
+ });
+}
+{const go=document.getElementById('ghGo'),inp=document.getElementById('ghTok');
+ if(go)go.onclick=ghConnect;
+ if(inp)inp.addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault();ghConnect()}});}
 $('recWipe').onclick=function(){if(!confirm('Erase all trophies, high scores and history from your account?'))return;
  // account is the only source of truth now; also purge any legacy device keys left by pre-account builds
  ACCT.wipe();bindAccount();
