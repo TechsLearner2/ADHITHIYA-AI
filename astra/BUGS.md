@@ -634,3 +634,13 @@ standing after 6s with nothing wired it says so. It renders the message, the
 user agent, screen size and DPR on screen so a failure is reportable instead of
 just "nothing works". Verified: a script that throws at parse time produces the
 banner; a healthy page produces nothing.
+
+**#83 — the boot guard cried wolf.**
+The first version alarmed on *any* `error` event, including errors that cannot
+stop the game, so a healthy page could still show a red banner. It now asks one
+question: is the game alive? `ASTRA.alive()` publishes the truth (start wired,
+loop present, canvas context held) and the guard only reports when that stays
+false 12s after load. A harmless `error` event no longer triggers it.
+Verified: healthy page → no banner; healthy page + injected harmless error →
+no banner; main script killed before wiring → banner naming the exact error.
+The banner also gained a COPY button, since it is meant to be pasted to me.

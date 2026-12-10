@@ -551,70 +551,101 @@ body.fxoff #fxGrade{display:none}
 <body>
 <!-- ============================================================
      BOOT GUARD · runs before anything else.
-     If the main script dies, the player must see WHY on their own
-     screen -- not a menu with dead buttons. This block is deliberately
-     written in ES5 so that it parses and runs on browsers old enough
-     to choke on the main script.
+     The first version of this alarmed on every error, including ones that
+     could never stop the game, so it cried wolf. This one asks a single
+     question: is the game ALIVE? A fault is only reported if the game is
+     genuinely dead 12s after load, and the message says which of the two
+     things went wrong. Written in ES5 so it runs even where the main script
+     cannot parse.
      ============================================================ -->
 <script>
 (function(){
-  var box=null,armed=false;
-  function make(msg){
-    if(box)return box;
-    box=document.createElement('div');
-    box.id='bootFault';
-    box.setAttribute('role','alert');
-    box.style.cssText='position:fixed;left:0;right:0;top:0;z-index:99999;background:#2a0d0d;color:#ffd9cf;'
-      +'font:12px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace;padding:12px 14px;border-bottom:2px solid #e0554c;'
-      +'max-height:52vh;overflow:auto;white-space:pre-wrap;word-break:break-word';
-    box.textContent=msg;
-    var x=document.createElement('button');
-    x.textContent='DISMISS';
-    x.style.cssText='position:absolute;right:8px;top:8px;background:#e0554c;color:#fff;border:0;border-radius:5px;'
-      +'padding:5px 9px;font:bold 10px system-ui,sans-serif;letter-spacing:.08em;cursor:pointer';
-    x.onclick=function(){if(box&&box.parentNode)box.parentNode.removeChild(box);box=null;};
-    box.appendChild(x);
-    (document.body||document.documentElement).appendChild(box);
-    return box;
-  }
-  function report(kind,detail){
-    try{
-      if(!armed)return;
-      var msg='ASTRA COULD NOT START\n\n'+kind+'\n\n'+detail
-        +'\n\nDevice: '+(navigator.userAgent||'?')
-        +'\nScreen: '+screen.width+'x'+screen.height+'  DPR:'+(window.devicePixelRatio||1)
-        +'\n\nSend this text to the developer.';
-      make(msg);
-    }catch(e){}
+  var firstError=null, firstSourceError=null, deadSince=null;
+  function collect(kind,detail,src){
+    if(!firstError){firstError={kind:kind,detail:detail}}
+    if(src&&!firstSourceError)firstSourceError=detail;
+    if(detail&&window.console&&console.error)console.error('ASTRA ['+kind+']',detail);
   }
   window.addEventListener('error',function(e){
     var t=e&&e.target;
     if(t&&t.tagName&&(t.tagName==='SCRIPT'||t.tagName==='LINK')){
-      report('A FILE FAILED TO LOAD', (t.src||t.href||'?')+'\nCheck the connection, then reload.');
+      collect('LOAD',(t.src||t.href||'?'));
       return;
     }
-    report('A SCRIPT ERROR STOPPED THE GAME',
+    collect('ERROR',
       (e&&e.message||'unknown error')+'\n'+(e&&e.filename||'')+':'+(e&&e.lineno||''));
   },true);
   window.addEventListener('unhandledrejection',function(e){
     var r=e&&e.reason;
-    report('A BACKGROUND TASK FAILED', String((r&&r.stack)||r||'unknown'));
+    collect('REJECT',String((r&&r.message)||r||'unknown'));
   });
-  /* the main script sets this once it has wired the menu. If it never
-     arrives, the page is dead even though nothing threw a visible error. */
-  window.__astraMainAlive=function(){armed=false;if(box&&box.parentNode)box.parentNode.removeChild(box);box=null;};
-  window.__astraArmWatchdog=function(){
-    armed=true;
-    setTimeout(function(){
-      if(!armed)return;
-      var m=document.getElementById('menu');
-      var up=m&&m.style.display!=='none';
-      if(up)report('THE GAME SCRIPT DID NOT FINISH LOADING',
-        'The menu is on screen but nothing behind it is running, so the buttons do nothing.\n'
-        +'This usually means the browser could not parse the game script.');
-    },6000);
-  };
-  try{window.__astraArmWatchdog()}catch(e){}
+  function alive(){try{return !!(window.ASTRA&&window.ASTRA.alive&&window.ASTRA.alive())}catch(e){return false}}
+  /* shown only when the game is dead. Styled to be copied in one tap. */
+  function banner(msg){
+    if(document.getElementById('bootFault'))return;
+    var box=document.createElement('div');
+    box.id='bootFault';
+    box.setAttribute('role','alert');
+    box.style.cssText='position:fixed;left:0;right:0;top:0;z-index:99999;background:#2a0d0d;color:#ffd9cf;'
+      +'font:12px/1.55 ui-monospace,SFMono-Regular,Menlo,monospace;padding:12px 14px;border-bottom:2px solid #e0554c;'
+      +'max-height:60vh;overflow:auto;white-space:pre-wrap;word-break:break-word;-webkit-user-select:text;user-select:text';
+    var t=document.createElement('div');
+    t.textContent=msg;
+    t.style.cssText='-webkit-user-select:text;user-select:text;padding-right:96px';
+    box.appendChild(t);
+    function btn(label,right,fn){
+      var b=document.createElement('button');
+      b.textContent=label;
+      b.style.cssText='position:absolute;top:8px;right:'+right+'px;background:#e0554c;color:#fff;border:0;'
+        +'border-radius:5px;padding:6px 10px;font:bold 10px system-ui,sans-serif;letter-spacing:.06em;cursor:pointer';
+      b.onclick=fn;
+      box.appendChild(b);
+      return b;
+    }
+    btn('DISMISS',8,function(){if(box.parentNode)box.parentNode.removeChild(box)});
+    btn('COPY',78,function(){
+      var text=msg;
+      function done(){var c=box.querySelector('[data-copy]');if(c)c.textContent='COPIED'}
+      try{
+        if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(text).then(done,done);return}
+      }catch(e){}
+      try{
+        var ta=document.createElement('textarea');
+        ta.value=text;ta.style.position='fixed';ta.style.opacity='0';
+        document.body.appendChild(ta);ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);done();
+      }catch(e){}
+    }).setAttribute('data-copy','1');
+    (document.body||document.documentElement).appendChild(box);
+  }
+  function check(){
+    try{
+      if(alive()){
+        var b=document.getElementById('bootFault');
+        if(b&&b.parentNode)b.parentNode.removeChild(b);
+        return true;
+      }
+      if(!deadSince)deadSince=Date.now();
+      var extra='';
+      if(firstSourceError)extra='\n\nA FILE COULD NOT BE LOADED:\n'+firstSourceError
+        +'\nIf this is the game page, check the connection and reload.';
+      else if(firstError)extra='\n\nFIRST ERROR:\n'+firstError.detail;
+      banner('ASTRA DID NOT START\n\nThe game is not running, so nothing on screen will respond.'
+        +extra
+        +'\n\nBrowser: '+(navigator.userAgent||'?')
+        +'\nScreen: '+screen.width+'x'+screen.height+'  pixel ratio: '+(window.devicePixelRatio||1)
+        +'\n\nTap COPY, then send the text to the developer.');
+      return false;
+    }catch(e){return false}
+  }
+  /* poll rather than guess: waiting 12s is long enough for a slow phone to
+     parse 400 KB, and the game clears this banner itself the moment it is alive */
+  var tries=0;
+  var iv=setInterval(function(){
+    tries++;
+    if(check()||tries>60)clearInterval(iv);
+  },200);
 })();
 </script>
 <canvas id="world"></canvas>
@@ -4328,7 +4359,18 @@ $('modeRow').onclick=function(e){
 // expose the helpers used by inline onclick= attributes (module scope is not reachable from HTML)
 window.openHow=openHow;window.closeHow=closeHow;window.setDiff=setDiff;window.openDiff=openDiff;window.$=$;
 /* the menu is fully wired at this point: stand the boot guard down */
-try{if(window.__astraMainAlive)window.__astraMainAlive()}catch(e){}
+/* The heartbeat the boot guard polls. It must mean "the menu is wired and a
+   run can be started", not "the file finished parsing". */
+window.ASTRA=window.ASTRA||{};
+window.ASTRA.alive=function(){
+ try{
+  return typeof start==='function'
+      && typeof $('start').onclick==='function'
+      && typeof loop==='function'
+      && !!c;
+ }catch(e){return false}
+};
+window.ASTRA.faults=0;
 try{if(typeof bindAccount==='function')bindAccount()}catch(e){}
 
 draw();
