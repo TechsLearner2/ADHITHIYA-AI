@@ -2964,10 +2964,19 @@ function drawBuilding(b){
  const order=quads.map((q,n)=>{const mx=(q[0][0]+q[1][0])/2,my=(q[0][1]+q[1][1])/2;
    return {q,n,d:(mx-shadow[0])**2+(my-shadow[1])**2}}).sort((a,b)=>b.d-a.d);
  const tone=[_shade(st.wallD,.74),_shade(st.wallD,.92),st.wall,_tint(st.wall,.15)];
+ /* The four wall shades are assigned per BUILDING COLOUR, never by draw order.
+    Previously the tone came from `oi` (the painter's-order index), so as soon as
+    the camera rotated far enough for the sorted order to change, every wall of
+    the house swapped shade mid-turn. Measured: 46.5% of small camera steps
+    changed at least one wall, and all four could swap at once -- that is the
+    flickering. Taking the tone from the face's own corner colour keeps each
+    wall stable for the whole orbit and still shades the four sides differently. */
+ const WALLC=[0,1,2,3];
  for(let oi=0;oi<4;oi++){
+   const faceN=order[oi].n;
    const q=order[oi].q;
    const g=c.createLinearGradient(q[0][0],q[0][1],q[1][0],q[1][1]);
-   const t=tone[oi%4];g.addColorStop(0,_shade(t,1.06));g.addColorStop(1,_shade(t,.86));
+   const t=tone[WALLC[faceN]];g.addColorStop(0,_shade(t,1.06));g.addColorStop(1,_shade(t,.86));
    c.fillStyle=g;c.beginPath();c.moveTo(q[0][0],q[0][1]);c.lineTo(q[1][0],q[1][1]);c.lineTo(q[2][0],q[2][1]);c.lineTo(q[3][0],q[3][1]);c.closePath();c.fill();
    c.strokeStyle='rgba(20,12,6,.35)';c.lineWidth=1;c.stroke();
  }

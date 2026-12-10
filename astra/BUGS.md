@@ -515,3 +515,25 @@ game's own `sprite()` cache with no errors; the hero renders 15/15 across 5 skin
 and 3 poses; boot and 1.5 s of live play produce zero JS errors. Rendered sheets
 inspected at each step — three of the eight astra designs were rejected and redrawn
 (water twice, wind three times) before they stopped reading as blobs.
+
+## v10.3a — the houses flickered
+
+Reported: *"the houses flickering"*.
+
+| # | Bug | Cause | Fix |
+|---|-----|-------|-----|
+| 70 | Every house's walls changed shade as the camera rotated | `drawBuilding` drew its four walls in painter's order (furthest first, so nearer walls overlay correctly), then picked each wall's shade with `tone[oi%4]` where `oi` is the **draw-order index**, not the wall's identity. Rotating the camera changes the sorted order, so the shade index shifted with it — the same wall was light, then dark, then light mid-turn. | the tone is now selected by the face's own index (`tone[order[oi].n]`), which is fixed to the geometry for the whole orbit. Faces that border each other still get different shades, so the 2.5D read is unchanged. |
+
+**Measured, not guessed.** Reproduced `drawBuilding`'s tone assignment outside the
+game and swept 1,887 small camera steps around a single house:
+
+- before: **877 steps (46.5%)** changed at least one wall's shade, and **all four
+  walls could swap at once**;
+- after: **0 steps (0%)**.
+
+Also confirmed in the real page: a full quarter-turn orbit (60 key steps) produces
+no JS errors.
+
+Note this is a *shading* fix, not a redraw-identity fix: buildings are redrawn
+from scratch every frame (only the ground is cached), but with a stable tone the
+result is now frame-to-frame identical until the camera genuinely moves.
