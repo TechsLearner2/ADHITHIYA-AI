@@ -604,3 +604,33 @@ world reads beside the menu instead of behind a uniform dark wash.
 Geometry resolved against the parsed CSSOM for 14 viewport widths: docked and
 positive right-gap at every width from 641px to 1920px; centred only at ≤640px.
 Co-op regression re-run: `mode='couch'`, `paused=false`, P2 moved 140.6 px.
+
+## v10.4b · "nothing works"
+
+**#79 — 700 KB of audio was blocking the script that wires the buttons.**
+The four music tracks sat inline in the page as base64, ahead of the main
+script. The page was 1.2 MB and every visitor had to download, parse and
+evaluate all of it before `$('start').onclick` was ever assigned. Moved to
+`astra/astra-audio.js`, a cached sibling the browser fetches in parallel.
+Page payload: **1151 KB → 424 KB (−63%)**. Audio verified intact: 4 tracks
+still exposed as `window.AUD`, which `loadAud()` already guards on.
+
+**#80 — `start()` did risky work before hiding the menu, unguarded.**
+`initAudio/startMusic/reset/wakeLock/speechSynthesis` all ran before
+`$('menu').style.display='none'`. On a device where any of them throws, the
+menu stayed and every button in it looked dead. Screen now switches first;
+each risky step has its own `try`, and the survivors report through
+`softFault()` instead of dying quietly.
+
+**#81 — a frame that threw was invisible on a phone.**
+The loop caught errors and called `console.error`, which a player cannot open.
+It now reports the first fault on screen (`softFault('DRAWING THE
+BATTLEFIELD')`), keeps the loop alive, and stays quiet afterwards.
+
+**#82 — no way to report a dead page.**
+Added an ES5 boot guard that runs *before* everything else. It catches script
+errors, failed file loads and unhandled rejections, and if the menu is still
+standing after 6s with nothing wired it says so. It renders the message, the
+user agent, screen size and DPR on screen so a failure is reportable instead of
+just "nothing works". Verified: a script that throws at parse time produces the
+banner; a healthy page produces nothing.
