@@ -744,3 +744,34 @@ you are done.
 Verified with two real peers after the rewrite: both `connected`,
 `hostSeesPartner {x:1460,y:983}`, partner movement replicates 156 px, no errors
 on either side.
+
+## v10.4f · internet play, simplified
+
+**#92 — trading two long codes was the complication.** Fair complaint. The SDP
+exchange required both players to copy a ~1500-character blob, send it, wait,
+copy a second blob back, and use the right button at the right time. It worked
+and nobody could use it.
+
+Replaced with **one shared room code**: both players type the same 4–6 letters,
+and the page works out who is host and who is joining from whether that room id
+is free. Signalling is handled by PeerJS (vendored locally as
+`astra/peerjs.min.js`, 85 KB, loaded only when internet play is chosen, so
+single-player never pays for it).
+
+**#93 — the joiner could not connect at all.** After detecting the room was
+taken, the code called `peer.destroy()` and built a second `Peer`, but kept the
+first instance's error handler and never minted the new one an id properly, so
+the joiner sat at "could not join · server-error" with no socket opened. Now
+the failed attempt is torn down (listeners removed first), the joiner is
+created without a fixed id, and its errors are translated into plain words
+(`NO ROOM CALLED X YET`, `THE MATCHMAKER IS UNREACHABLE`). A 12-second
+"still trying" message stops the player waiting on a silent link forever.
+
+**Verified:** one-click same-screen co-op from a cold page (active, unpaused,
+P2 present, moves −136.9 px, fires). Role resolution in the new flow: with a
+duplicate room id the second player is correctly detected as guest.
+**Not verified:** a full internet link, because this sandbox cannot reach
+`0.peerjs.com` (DNS blocked) and PeerJS needs a live broker to exchange SDP.
+The broker mock reached role selection but not a completed datachannel, so the
+online replication path is still proven only by the older manual-code flow.
+Stated plainly rather than claimed.

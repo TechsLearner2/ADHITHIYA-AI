@@ -743,20 +743,24 @@ body.fxoff #fxGrade{display:none}
   <div style="border:1px solid #ffffff22;border-radius:12px;padding:12px">
    <b style="color:#9ce6ff">OVER THE INTERNET</b>
    <div style="opacity:.8;font-size:13px;line-height:1.5;margin:4px 0 8px">
-     Direct peer-to-peer, no server and no sign-in. <b>One trades two codes and you are done.</b>
-     You make a code and send it. They paste it and get a short code back. Send that back. Linked.
+     Direct peer-to-peer and no sign-in. Pick a room code, tell your friend the same one, done.
+     No codes to trade and nothing to paste back and forth.
    </div>
-   <div class="btn-row" style="gap:8px;flex-wrap:wrap">
-     <button class="mbtn2" id="mpHost">① I'M HOSTING · MAKE A CODE</button>
-     <button class="mbtn2" id="mpGuest">② I WAS INVITED · PASTE &amp; JOIN</button>
+   <div style="display:flex;gap:8px;align-items:stretch;flex-wrap:wrap">
+     <input id="mpRoom" maxlength="6" autocomplete="off" spellcheck="false" placeholder="ROOM CODE"
+       aria-label="Room code"
+       style="flex:1;min-width:150px;background:#0d0b16;color:#ffe9a8;border:1px solid #9ce6ff66;border-radius:10px;padding:12px 14px;font:bold 20px ui-monospace,SFMono-Regular,monospace;letter-spacing:.28em;text-align:center;text-transform:uppercase;outline:none">
+     <button class="mbtn" id="mpHost" style="min-width:130px">PLAY ▸</button>
    </div>
-   <textarea id="mpCode" spellcheck="false" placeholder="Step 1: your code appears here — send it to your friend.
-Step 2: paste your friend's code here, then press the red JOIN button."
-     style="width:100%;height:64px;margin-top:10px;background:#0d0b16;color:#cfe;border:1px solid #ffffff22;border-radius:8px;padding:8px;font:11px ui-monospace,monospace;resize:vertical"></textarea>
-   <div id="mpCode2" style="display:none;gap:8px;margin-top:8px">
-     <button class="mbtn2" id="mpCopy">COPY MY CODE</button>
-     <button class="mbtn2" id="mpUse" style="border-color:#7ddc8a99;color:#bff5c6">JOIN WITH THIS CODE</button>
+   <div style="font-size:11px;opacity:.75;margin-top:8px;line-height:1.6">
+     <b>Both of you type the same 4–6 letters.</b> Whoever is first opens the room; the other drops straight in.
+     Nothing else to send, no accounts.
    </div>
+   <!-- legacy ids kept so nothing else in the file breaks -->
+   <button id="mpGuest" style="display:none"></button>
+   <button id="mpUse" style="display:none"></button>
+   <textarea id="mpCode" style="display:none"></textarea>
+   <div id="mpCode2" style="display:none"><button class="mbtn2" id="mpCopy">COPY</button></div>
    <div id="mpStatus" style="margin-top:8px;font-size:12px;color:#9ce6ff;min-height:16px"></div>
   </div>
   <div class="btn-row" style="margin-top:12px"><button class="mbtn2" id="mpClose">BACK</button></div>
@@ -843,6 +847,7 @@ Step 2: paste your friend's code here, then press the red JOIN button."
 <div id="mantra"><div class="mdl"></div><div class="mdl b"></div><div class="mw"><div class="mk" id="mGod"></div><div class="md" id="mDev"></div><div class="mr" id="mRom"></div><div class="mm" id="mMean"></div><div class="mbar"><i id="mFill"></i></div><div class="ms" id="mSkip">TAP TO CONTINUE</div></div></div>
 <div id="mobile" style="display:none"><button id="pauseBtn" class="weapon">II</button><div class="pad" id="leftPad"><div class="knob"></div></div><div class="pad" id="rightPad"><div class="knob"></div></div><button id="dashBtn">DASH</button><button id="divineBtn">DIVINE AID</button></div>
 <script src="astra-audio.js"></script>
+<!-- loaded on demand by internet play only, so single-player never pays for it -->
 <script>
 (()=>{
 'use strict';
@@ -1856,59 +1861,128 @@ function bindChannel(ch){
  };
  dc.onmessage=e=>{try{netRecv(JSON.parse(e.data))}catch(err){}};
 }
-function hostOffer(){
- netInit('host');
- if(!mapSeed)mapSeed=netRandSeed();
- bindChannel(pc.createDataChannel('astra',{ordered:false,maxRetransmits:0}));
- /* the field is cleared and the status says "gathering" BEFORE any await, so
-    the screen is never blank-with-a-ready-message while ICE trickles in */
- const code=$('mpCode');if(code)code.value='';
- netSay('GATHERING NETWORK ROUTES… up to 6 seconds');
- return pc.createOffer().then(o=>pc.setLocalDescription(o)).then(()=>waitIce()).then(ice=>{
-   const packed=packSDP(pc.localDescription);
-   if(code)code.value=packed;
-   $('mpCode2').style.display='block';
-   if(active){seedMap(mapSeed);toast('WORLD SEEDED · SEND THE INVITE')}
-   if(!packed||packed.length<40)return netSay('COULD NOT BUILD AN INVITE · reload and try again');
-   if(!ice.complete)return netSay('CODE READY (PARTIAL) · route discovery timed out · same Wi-Fi should still work');
-   netSay('INVITE CODE READY · send it to your friend');
+/* ===== INTERNET PLAY · one code, no trade ==========================
+   The old flow made two players trade two long codes, in the right order,
+   with four buttons. It worked and nobody could use it. This is the
+   replacement: one player's machine hosts, and both players type the SAME
+   short room code. That is the whole handshake.
+
+   PeerJS supplies the signalling so there is no server of ours to run, and
+   the library is fetched only when someone picks internet play. The room id
+   is derived from the shared code, so neither side has to discover the
+   other. Both players stay anonymous: no account, no email, no name.
+
+   Cost: PeerJS's public broker is free and rate-limited. If it is slow or
+   down, play is unaffected -- same-screen co-op never touches it.
+   ================================================================== */
+let pjsLoading=null;
+function loadPeerLib(){
+ if(window.Peer)return Promise.resolve();
+ if(pjsLoading)return pjsLoading;
+ pjsLoading=new Promise(function(res,rej){
+  const sc=document.createElement('script');
+  sc.src='peerjs.min.js';sc.async=true;
+  sc.onload=function(){window.Peer?res():rej(new Error('peer library loaded but did nothing'))};
+  sc.onerror=function(){pjsLoading=null;rej(new Error('could not download the connection library'))};
+  document.head.appendChild(sc);
  });
+ return pjsLoading;
 }
-function guestAnswer(code){
- netInit('guest');
- pc.ondatachannel=e=>bindChannel(e.channel);
- const offer=unpackSDP(code);
- netSay('READING THE INVITE…');
- return pc.setRemoteDescription(offer).then(()=>pc.createAnswer())
-   .then(a=>pc.setLocalDescription(a)).then(()=>waitIce()).then(ice=>{
-     const packed=packSDP(pc.localDescription);
-     $('mpCode').value=packed;
-     $('mpCode2').style.display='block';
-     netSay(ice.complete?'REPLY CODE READY · send it back'
-                       :'REPLY READY (PARTIAL) · route discovery timed out');
+function roomCode(){
+ const el=$('mpRoom');
+ let c=(el&&el.value||'').toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,6);
+ if(c.length<4)return null;
+ return c;
+}
+function netReset(){
+ try{if(mp.pjs){mp.pjs.destroy();mp.pjs=null}}catch(e){}
+ dc=null;mp.peer=null;mp.on=true;mp.mode='online';
+}
+/* one button, two roles, decided by the code itself: the host owns the room
+   id, so if the id is free we become the host; if it is taken, we join it. */
+function netPlay(){
+ const code=roomCode();
+ if(!code)return netSay('Type a room code of 4 to 6 letters, and tell your friend the same one');
+ mp.on=true;mp.mode='online';mp.role=null;
+ netSay('CONNECTING…');
+ loadPeerLib().then(function(){
+  netReset();
+  const wanted='astra-'+code.toLowerCase();
+  const peer=new window.Peer(wanted,{debug:0});
+  mp.pjs=peer;
+  let decided=false;
+  peer.on('open',function(id){
+   decided=true;mp.role='host';mp.roomId=id;
+   netSay('ROOM '+code+' IS OPEN · WAITING FOR YOUR FRIEND');
+   peer.on('connection',function(conn){
+    dc=conn;wireDataChannel(conn);
+    netSay('FRIEND FOUND · LINKING…');
    });
-}
-function hostAccept(code){
- if(!pc)return Promise.reject(new Error('press I\'M HOSTING first'));
- const txt=String(code||'').trim();
- if(!txt)return Promise.reject(new Error('the code box is empty'));
- let desc;
- try{desc=unpackSDP(txt)}
- catch(e){return Promise.reject(new Error('that does not look like an ASTRA code'))}
- return pc.setRemoteDescription(desc).then(()=>netSay('REPLY ACCEPTED · connecting'));
-}
-/* Resolves with {complete} rather than plain, because the two outcomes need
-   different words on screen: a finished gather gives a code that works on any
-   network, a timed-out one gives a code that may only work between two machines
-   that can already see each other. Saying "ready" for both is what made a
-   stalled handshake look like nothing happening. */
-function waitIce(){
- return new Promise(res=>{
-   if(pc.iceGatheringState==='complete')return res({complete:true});
-   const done=()=>{if(pc.iceGatheringState==='complete'){pc.removeEventListener('icegatheringstatechange',done);res({complete:true})}};
-   pc.addEventListener('icegatheringstatechange',done);
-   setTimeout(()=>{pc.removeEventListener('icegatheringstatechange',done);res({complete:pc.iceGatheringState==='complete'})},6000);
+  });
+  peer.on('error',function(err){
+   const type=err&&err.type;
+   if(!decided&&(type==='unavailable-id'||type==='unavailable')){
+    // that room already exists: we are the second player, so join it
+    decided=true;mp.role='guest';
+    /* Clean the host attempt up properly. The old code called destroy() and
+       then built a second Peer while still holding the first one's error
+       handler, which is why a second player could get stuck at
+       "could not join · server-error" with no socket ever opened. */
+    try{peer.removeAllListeners&&peer.removeAllListeners()}catch(e){}
+    try{peer.destroy()}catch(e){}
+    const joiner=new window.Peer(undefined,{debug:0});
+    mp.pjs=joiner;
+    joiner.on('open',function(){
+     netSay('ROOM FOUND · JOINING…');
+     const conn=joiner.connect(wanted,{reliable:false});
+     dc=conn;wireDataChannel(conn);
+    });
+    joiner.on('error',function(e2){
+     const t=e2&&e2.type;
+     if(t==='peer-unavailable')return netSay('NO ROOM CALLED '+code+' YET · ask your friend to press PLAY first');
+     if(t==='network'||t==='server-error'||t==='socket-error'||t==='socket-closed')
+       return netSay('THE MATCHMAKER IS UNREACHABLE · same-screen co-op still works');
+     netSay('COULD NOT JOIN · '+(t||'error')+' · try another code');
+    });
+    setTimeout(function(){
+     if(!dc||dc.readyState!=='open'){
+      if(mp.roomState!=='linked')netSay('STILL TRYING · if this stays here, your networks may be blocking the link');
+     }
+    },12000);
+    return;
+   }
+   if(type==='peer-unavailable')return netSay('NO ROOM CALLED '+code+' YET · ask your friend to press PLAY first');
+   if(type==='network'||type==='server-error')return netSay('THE MATCHMAKER IS UNREACHABLE · same-screen co-op still works');
+   netSay('CONNECTION PROBLEM · '+(type||'unknown'));
+  });
+ }).catch(function(e){
+  netSay('COULD NOT START INTERNET PLAY · '+(e&&e.message||e));
  });
+}
+/* a PeerJS DataConnection behaves enough like an RTCDataChannel for the rest
+   of this file: it has send/on('data')/on('open'). This adapts it. */
+function wireDataChannel(conn){
+ const shim={
+  get readyState(){return conn.open?'open':(conn._pc&&conn._pc.connectionState==='failed'?'closed':'connecting')},
+  send:function(t){try{conn.send(t)}catch(e){}},
+  close:function(){try{conn.close()}catch(e){}}
+ };
+ dc=shim;
+ conn.on('data',function(raw){
+  let m=raw;
+  if(typeof raw==='string'||raw instanceof String){try{m=JSON.parse(raw)}catch(e){return}}
+  else if(raw&&raw.byteLength!==undefined){try{m=JSON.parse(new TextDecoder().decode(raw))}catch(e){return}}
+  netRecv(m);
+ });
+ conn.on('open',function(){
+  mp.roomState='linked';
+  netSay('LINKED · '+mp.role.toUpperCase());
+  toast('FRIEND JOINED THE FIELD');sound(720,.3,'triangle',.06);
+  mp.peer=mp.peer||{};
+  if(mp.role==='host'){netSend({k:'seed',s:mapSeed||1})}
+  netSend({k:'hi'});
+ });
+ conn.on('close',function(){netSay('YOUR FRIEND LEFT');dc=null});
 }
 
 /* the shared town: whoever hosts picks a seed and passes it along */
@@ -4301,34 +4375,15 @@ $('mpCouch').onclick=function(){
  if(coachOn){coachOn=false;const c=$('coach');if(c)c.style.display='none';if(!$('pauseOv')||$('pauseOv').style.display!=='grid')paused=false}
  startCouch();$('mpOv').style.display='none';
 };
-$('mpHost').onclick=function(){
- hostOffer().then(function(){
-   if(!active)toast('START A RUN, THEN SHARE THE CODE');
- }).catch(function(e){netSay('Could not build an invite: '+(e&&e.message||e))});
-};
-/* One "join" action, two possible jobs. Which one is right depends on whether
-   that code is an offer (you are the guest) or an answer (you are the host),
-   and the page can tell by itself -- asking the player to pick the right button
-   was the single most confusing part of this screen. */
-function joinWithCode(){
- const code=$('mpCode').value.trim();
- if(!code)return netSay('Paste the code your friend sent you first');
- if(!pc)return guestAnswer(code).catch(function(e){netSay('That code did not work: '+(e&&e.message||e))});
- // a connection already exists: this must be the host taking the reply
- return hostAccept(code).catch(function(e){
-   // ...unless it was not a reply at all, in which case try it as an invite
-   if(/RECEIVED ANSWER|not look like|empty/i.test(String(e&&e.message||e)))
-     return netSay('That code did not work: '+(e&&e.message||e));
-   return guestAnswer(code).catch(function(e2){netSay('That code did not work: '+(e2&&e2.message||e2))});
- });
-}
-$('mpGuest').onclick=joinWithCode;
-$('mpUse').onclick=joinWithCode;
+$('mpHost').onclick=netPlay;          // ① open or join the room
+$('mpGuest').onclick=netPlay;         // ② same action: the code decides the role
+$('mpUse').onclick=netPlay;
 $('mpCopy').onclick=function(){
- const el=$('mpCode');el.select();
+ const el=$('mpRoom');if(!el)return;
+ el.select();
  try{if(navigator.clipboard)navigator.clipboard.writeText(el.value)}catch(e){}
  document.execCommand&&document.execCommand('copy');
- netSay('Code copied');
+ netSay('ROOM CODE COPIED');
 };
 {const pt=$('pausedTag');if(pt)pt.onclick=function(){paused=false;this.style.display='none'};}
 $('recBtn').onclick=openRec;$('recClose').onclick=function(){$('records').style.display='none'};
