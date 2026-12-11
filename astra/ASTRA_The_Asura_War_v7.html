@@ -710,6 +710,9 @@ body.fxoff #fxGrade{display:none}
   <div class="btn-row">
    <button class="mbtn" id="start">ENTER THE BATTLEFIELD</button>
   </div>
+  <div class="btn-row" style="margin-top:8px">
+   <button class="mbtn2" id="startCouchBtn" style="font-size:12px;padding:11px 22px">▸ PLAY WITH A FRIEND · SAME KEYBOARD</button>
+  </div>
   <div class="btn-row sub-actions">
    <button class="mbtn2" id="howBtn">HOW TO PLAY</button>
    <button class="mbtn2" id="recBtn">RECORDS</button>
@@ -740,18 +743,19 @@ body.fxoff #fxGrade{display:none}
   <div style="border:1px solid #ffffff22;border-radius:12px;padding:12px">
    <b style="color:#9ce6ff">OVER THE INTERNET</b>
    <div style="opacity:.8;font-size:13px;line-height:1.5;margin:4px 0 8px">
-     Direct peer-to-peer, no server and no sign-in. One of you hosts, copies the invite code, and the other pastes it.
-     Then the second code comes back the other way. After that the two games are linked.
+     Direct peer-to-peer, no server and no sign-in. <b>One trades two codes and you are done.</b>
+     You make a code and send it. They paste it and get a short code back. Send that back. Linked.
    </div>
    <div class="btn-row" style="gap:8px;flex-wrap:wrap">
-     <button class="mbtn2" id="mpHost">HOST A GAME</button>
-     <button class="mbtn2" id="mpGuest">JOIN WITH A CODE</button>
+     <button class="mbtn2" id="mpHost">① I'M HOSTING · MAKE A CODE</button>
+     <button class="mbtn2" id="mpGuest">② I WAS INVITED · PASTE &amp; JOIN</button>
    </div>
-   <textarea id="mpCode" spellcheck="false" placeholder="Codes appear here, or paste your friend's code here"
+   <textarea id="mpCode" spellcheck="false" placeholder="Step 1: your code appears here — send it to your friend.
+Step 2: paste your friend's code here, then press the red JOIN button."
      style="width:100%;height:64px;margin-top:10px;background:#0d0b16;color:#cfe;border:1px solid #ffffff22;border-radius:8px;padding:8px;font:11px ui-monospace,monospace;resize:vertical"></textarea>
    <div id="mpCode2" style="display:none;gap:8px;margin-top:8px">
-     <button class="mbtn2" id="mpCopy">COPY CODE</button>
-     <button class="mbtn2" id="mpUse">USE PASTED CODE</button>
+     <button class="mbtn2" id="mpCopy">COPY MY CODE</button>
+     <button class="mbtn2" id="mpUse" style="border-color:#7ddc8a99;color:#bff5c6">JOIN WITH THIS CODE</button>
    </div>
    <div id="mpStatus" style="margin-top:8px;font-size:12px;color:#9ce6ff;min-height:16px"></div>
   </div>
@@ -1885,7 +1889,7 @@ function guestAnswer(code){
    });
 }
 function hostAccept(code){
- if(!pc)return Promise.reject(new Error('press HOST A GAME first'));
+ if(!pc)return Promise.reject(new Error('press I\'M HOSTING first'));
  const txt=String(code||'').trim();
  if(!txt)return Promise.reject(new Error('the code box is empty'));
  let desc;
@@ -3740,6 +3744,23 @@ addEventListener('keydown',e=>{
 addEventListener('resize',()=>{if(coachOn)coachShow()});
 $('howBtn').onclick=openHow;$('codexBtn').onclick=openVidya;$('vidyaClose').onclick=()=>{$('vidya').style.display='none'};$('howPause').onclick=openHow;$('howClose').onclick=closeHow;$('howTour').onclick=()=>{closeHow();if(active){$('pauseOv').style.display='none';paused=false;setTimeout(startCoach,150)}else{tutPending=true;start()}};
 $('start').onclick=start;$('again').onclick=start;
+/* Co-op used to be reachable only from inside a run, through the MULTIPLAYER
+   overlay, and it silently required a run to already be in progress. This is
+   one click from the menu: it starts the run AND adds Player 2 together, so
+   there is no order to get wrong and no state to be left stuck in. */
+function startWithFriend(){
+ try{$('mpOv').style.display='none'}catch(e){}
+ tutPending=false;
+ start();                       // starts the run and hides the menu
+ if(coachOn){coachOn=false;const c=$('coach');if(c)c.style.display='none'}
+ if(!active){toast('COULD NOT START · TAP ENTER THE BATTLEFIELD INSTEAD');return}
+ paused=false;
+ const pv=$('pauseOv');if(pv)pv.style.display='none';
+ if(!mp.p2)startCouch();
+ else{mp.on=true;mp.mode='couch';mp.role='local'}
+ toast('CO-OP · P1 WASD + MOUSE · P2 I J K L · ENTER SHOOT · [ ] ASTRAS');
+}
+$('startCouchBtn').onclick=startWithFriend;
 
 function setDiff(m){diffMode=m;diffMul=m==='hard'?1.4:m==='peaceful'?0.7:1;
  $('diffBadge').style.display='block';$('diffBadge').textContent=m.toUpperCase()+' MODE';
@@ -4269,7 +4290,11 @@ function openRec(){
 $('mpBtn').onclick=function(){$('mpOv').style.display='grid';netSay('Choose same-screen or internet play')};
 $('mpClose').onclick=function(){$('mpOv').style.display='none'};
 $('mpCouch').onclick=function(){
- if(!active){toast('START A RUN FIRST, THEN ADD PLAYER 2');$('mpOv').style.display='none';return}
+ if(!active){                       // never refuse: start the run, then add P2
+   $('mpOv').style.display='none';
+   startWithFriend();
+   return;
+ }
  /* the first-run coach tour pauses the match; it must never trap a co-op game.
     Drop any queued tour, and if one is already on screen, close it. */
  tutPending=false;
@@ -4281,16 +4306,24 @@ $('mpHost').onclick=function(){
    if(!active)toast('START A RUN, THEN SHARE THE CODE');
  }).catch(function(e){netSay('Could not build an invite: '+(e&&e.message||e))});
 };
-$('mpGuest').onclick=function(){
+/* One "join" action, two possible jobs. Which one is right depends on whether
+   that code is an offer (you are the guest) or an answer (you are the host),
+   and the page can tell by itself -- asking the player to pick the right button
+   was the single most confusing part of this screen. */
+function joinWithCode(){
  const code=$('mpCode').value.trim();
- if(!code){netSay('Paste your friend\'s invite code first');return}
- guestAnswer(code).catch(function(e){netSay('That code did not parse: '+(e&&e.message||e))});
-};
-$('mpUse').onclick=function(){
- const code=$('mpCode').value.trim();
- if(!mp.peer&&!pc)return netSay('Host a game first');
- hostAccept(code).catch(function(e){netSay('Reply rejected: '+(e&&e.message||e))});
-};
+ if(!code)return netSay('Paste the code your friend sent you first');
+ if(!pc)return guestAnswer(code).catch(function(e){netSay('That code did not work: '+(e&&e.message||e))});
+ // a connection already exists: this must be the host taking the reply
+ return hostAccept(code).catch(function(e){
+   // ...unless it was not a reply at all, in which case try it as an invite
+   if(/RECEIVED ANSWER|not look like|empty/i.test(String(e&&e.message||e)))
+     return netSay('That code did not work: '+(e&&e.message||e));
+   return guestAnswer(code).catch(function(e2){netSay('That code did not work: '+(e2&&e2.message||e2))});
+ });
+}
+$('mpGuest').onclick=joinWithCode;
+$('mpUse').onclick=joinWithCode;
 $('mpCopy').onclick=function(){
  const el=$('mpCode');el.select();
  try{if(navigator.clipboard)navigator.clipboard.writeText(el.value)}catch(e){}

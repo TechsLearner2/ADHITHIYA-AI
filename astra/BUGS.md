@@ -718,3 +718,29 @@ the signalling, the code packing, the data channel and replication — it does n
 prove NAT traversal between two home networks. Only STUN is configured, so
 symmetric NATs and CGNAT will still fail; that needs a TURN server, which is not
 free at scale.
+
+## v10.4e · "still not working and complicated"
+
+**#90 — co-op was hard to reach and could refuse you.**
+Same-screen play lived only inside the MULTIPLAYER overlay, reachable from the
+menu, and it **refused** with "START A RUN FIRST, THEN ADD PLAYER 2" if no run
+was in progress. A player who pressed it first saw a failure and stopped. Now:
+a front-door button on the start menu — **▶ PLAY WITH A FRIEND · SAME
+KEYBOARD** — starts the run *and* adds P2 in one click, with no order to get
+wrong. The overlay button no longer refuses; if no run is active it starts one
+and adds P2 itself. Verified: one click from a cold page gives
+`active=true, paused=false, hasP2=true, coach closed, menu hidden`; P2 then
+moves −136.9 px and fires.
+
+**#91 — the internet screen asked the player to make a choice they cannot see.**
+It had four buttons (HOST / JOIN / COPY / USE PASTED CODE) across two rounds,
+and the buttons only worked in the right order; pressing "USE PASTED CODE"
+when the box held an invite threw a JSON error. There is now **one join
+action**: `joinWithCode()` inspects what is in the box and the state of the
+connection, and does whichever of the two jobs is correct — guest-side answer,
+or host-side accept. The buttons are numbered ① / ②, the placeholder explains
+the two-step trade, and the panel says plainly that one trades two codes and
+you are done.
+Verified with two real peers after the rewrite: both `connected`,
+`hostSeesPartner {x:1460,y:983}`, partner movement replicates 156 px, no errors
+on either side.
