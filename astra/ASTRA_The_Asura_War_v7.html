@@ -1833,7 +1833,10 @@ function netInit(role){
    const st=pc.connectionState;
    if(st==='connected'){
      netSay('CONNECTED · peer-to-peer');
-     mp.peer=mp.peer||{};mp.peer.actor=null;
+     /* do NOT reset mp.peer.actor here: 'hi' has already created the partner
+        avatar by the time this fires, and nulling it left the host with no
+        avatar to drive -- the guest was invisible for the entire match. */
+     mp.peer=mp.peer||{};
      toast('FRIEND JOINED THE FIELD');sound(720,.3,'triangle',.06);
    }else if(st==='failed'||st==='disconnected'){netSay('LINK LOST · reconstruction needed')}
  };
@@ -1853,10 +1856,17 @@ function hostOffer(){
  netInit('host');
  if(!mapSeed)mapSeed=netRandSeed();
  bindChannel(pc.createDataChannel('astra',{ordered:false,maxRetransmits:0}));
- return pc.createOffer().then(o=>pc.setLocalDescription(o)).then(()=>waitIce()).then(()=>{
-   $('mpCode').value=packSDP(pc.localDescription);
+ /* the field is cleared and the status says "gathering" BEFORE any await, so
+    the screen is never blank-with-a-ready-message while ICE trickles in */
+ const code=$('mpCode');if(code)code.value='';
+ netSay('GATHERING NETWORK ROUTES… up to 6 seconds');
+ return pc.createOffer().then(o=>pc.setLocalDescription(o)).then(()=>waitIce()).then(ice=>{
+   const packed=packSDP(pc.localDescription);
+   if(code)code.value=packed;
    $('mpCode2').style.display='block';
    if(active){seedMap(mapSeed);toast('WORLD SEEDED · SEND THE INVITE')}
+   if(!packed||packed.length<40)return netSay('COULD NOT BUILD AN INVITE · reload and try again');
+   if(!ice.complete)return netSay('CODE READY (PARTIAL) · route discovery timed out · same Wi-Fi should still work');
    netSay('INVITE CODE READY · send it to your friend');
  });
 }
@@ -1864,22 +1874,36 @@ function guestAnswer(code){
  netInit('guest');
  pc.ondatachannel=e=>bindChannel(e.channel);
  const offer=unpackSDP(code);
+ netSay('READING THE INVITE…');
  return pc.setRemoteDescription(offer).then(()=>pc.createAnswer())
-   .then(a=>pc.setLocalDescription(a)).then(()=>waitIce()).then(()=>{
-     $('mpCode').value=packSDP(pc.localDescription);
+   .then(a=>pc.setLocalDescription(a)).then(()=>waitIce()).then(ice=>{
+     const packed=packSDP(pc.localDescription);
+     $('mpCode').value=packed;
      $('mpCode2').style.display='block';
-     netSay('REPLY CODE READY · send it back');
+     netSay(ice.complete?'REPLY CODE READY · send it back'
+                       :'REPLY READY (PARTIAL) · route discovery timed out');
    });
 }
 function hostAccept(code){
- return pc.setRemoteDescription(unpackSDP(code)).then(()=>netSay('REPLY ACCEPTED · connecting'));
+ if(!pc)return Promise.reject(new Error('press HOST A GAME first'));
+ const txt=String(code||'').trim();
+ if(!txt)return Promise.reject(new Error('the code box is empty'));
+ let desc;
+ try{desc=unpackSDP(txt)}
+ catch(e){return Promise.reject(new Error('that does not look like an ASTRA code'))}
+ return pc.setRemoteDescription(desc).then(()=>netSay('REPLY ACCEPTED · connecting'));
 }
+/* Resolves with {complete} rather than plain, because the two outcomes need
+   different words on screen: a finished gather gives a code that works on any
+   network, a timed-out one gives a code that may only work between two machines
+   that can already see each other. Saying "ready" for both is what made a
+   stalled handshake look like nothing happening. */
 function waitIce(){
  return new Promise(res=>{
-   if(pc.iceGatheringState==='complete')return res();
-   const done=()=>{if(pc.iceGatheringState==='complete'){pc.removeEventListener('icegatheringstatechange',done);res()}};
+   if(pc.iceGatheringState==='complete')return res({complete:true});
+   const done=()=>{if(pc.iceGatheringState==='complete'){pc.removeEventListener('icegatheringstatechange',done);res({complete:true})}};
    pc.addEventListener('icegatheringstatechange',done);
-   setTimeout(res,4000);   // don't hang forever on trickle-only networks
+   setTimeout(()=>{pc.removeEventListener('icegatheringstatechange',done);res({complete:pc.iceGatheringState==='complete'})},6000);
  });
 }
 
@@ -1934,6 +1958,9 @@ function netTick(dt){
  if(!mp.on||mp.mode!=='online'||!mp.peer)return;
  netT+=dt;snapT+=dt;
  if(mp.role==='host'){
+   // self-healing: if no avatar exists yet, the packets are still telling us
+   // where the guest is, so create it rather than dropping their input
+   if(!mp.peer.actor&&mp.peer.in)mp.peer.actor=newPlayer(hero.x+60,hero.y,P2COL);
    // the guest's own avatar, driven by packets they send us
    const a=mp.peer.actor;
    if(a){

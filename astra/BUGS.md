@@ -673,3 +673,48 @@ exactly the browser's error. On the fixed file it passes. Only remaining hit is
 
 **Lesson worth keeping:** a green jsdom suite is not evidence about strict-mode,
 module semantics, layout, or rendering. Those need a real engine.
+
+## v10.4d · multiplayer
+
+Tested online play for the first time with **two real peers**: `@roamhq/wrtc`
+(a prebuilt node WebRTC) driven through the page's own HOST/JOIN buttons and
+its own `packSDP`/`unpackSDP`, so the handshake runs exactly as two players
+would run it.
+
+**#86 — the guest was invisible to the host for the entire match.**
+`netInit` set `mp.peer.actor=null` inside `onconnectionstatechange`, which
+fires *after* the `hi` message has already created the partner avatar. The host
+was therefore left with `actor=null`: `netTick` had nothing to drive, and the
+partner never appeared. Now the transition does not touch the avatar, and
+`netTick` creates one from the first input packet if it is missing.
+Verified: `hostSeesPartner` was `{x:null,y:null}`, now `{x:1785,y:1000}`, and the
+guest's movement replicates — **partnerMovedOnHost 303.6 px**.
+
+**#87 — "INVITE CODE READY" printed while the code box was still empty.**
+`hostOffer` called `netSay('INVITE CODE READY')` in the same tick as filling the
+field, but ICE gathering takes up to 4s, so for four seconds the status said
+ready and the box was blank. A player copies nothing and the handshake fails on
+the other end. Now the box is cleared up front, the status says
+`GATHERING NETWORK ROUTES… up to 6 seconds`, and "ready" is only claimed once a
+real code has been written.
+
+**#88 — a timed-out route discovery was reported as success.**
+`waitIce` returned nothing, so a partial gather looked identical to a complete
+one. It now resolves `{complete}` and the UI says `CODE READY (PARTIAL) ·
+route discovery timed out · same Wi-Fi should still work`, which is the truth:
+without STUN-derived candidates the link only forms on a shared network.
+
+**#89 — pasting nothing produced a JSON traceback.**
+`hostAccept('')` reached `JSON.parse` and threw `Unexpected end of JSON input`.
+It now rejects with words: `the code box is empty` / `that does not look like
+an ASTRA code`.
+
+Verified end to end with two peers: `hostConn/guestConn = connected`,
+`CHANNEL OPEN · syncing world` on both sides, no JS errors on either. Couch
+co-op re-verified: P2 added, unpaused, moves 138.8 px, fires, P1 unaffected.
+
+**Caveat:** node WebRTC on one machine shares a host candidate, so this proves
+the signalling, the code packing, the data channel and replication — it does not
+prove NAT traversal between two home networks. Only STUN is configured, so
+symmetric NATs and CGNAT will still fail; that needs a TURN server, which is not
+free at scale.
