@@ -775,3 +775,46 @@ duplicate room id the second player is correctly detected as guest.
 The broker mock reached role selection but not a completed datachannel, so the
 online replication path is still proven only by the older manual-code flow.
 Stated plainly rather than claimed.
+
+## v10.4g · the astra never left the bow
+
+**Found with real eyes, not inference.** This one had survived every jsdom run.
+The astra projectiles are drawn from a per-kind sprite sheet. `fire` — the
+default astra, the one every player starts holding — produced a **completely
+blank sheet**, so shooting worked, damage worked, and *nothing appeared*.
+
+**#94 — two functions named `fire` in the same scope.**
+The projectile art block defined `function fire(g,t,f)` (line 2319), and later
+the player's shooting defined `function fire()` (line 2467). The second
+declaration shadows the first, so `DRAW.fire`'s arrow `(g,t,f)=>fire(g,t,f)`
+called the *shooting* function with three arguments — inside `sprite()`'s inner
+loop, where `active` is false, it returned immediately and painted nothing.
+Renamed the art function to `fireArt` and pointed `DRAW.fire` at it.
+`CH_STATIC` had been fixed for the same class of shadowing earlier.
+
+**#95 — the failure was silent.** `sprite()` now probes the drawer and logs
+once if a kind has no function, so a blank projectile can never again be
+invisible for both the player and the developer.
+
+**Proof, by pixels:** rendered each astra's sprite sheet through the real page
+with a real canvas. Before: `fire: 512x64 painted=0`, every other astra
+`painted≈600-800`. After: `fire: painted=686`. A 1280x720 frame captured while
+firing shows the flame projectile between the hero and the temple. All 7 sheets
+visually confirmed.
+
+**#96 — same-screen co-op removed, as requested.** The camera is locked to
+Player 1, so P2 could move off-screen and it played badly. Removed the menu
+button, the overlay box and the handlers; the simulation helpers stay because
+the online path shares them. `startCouch` remains only as the online helper.
+
+**#97 — online "connects, then nothing happens".** It genuinely connected and
+then left the player on the multiplayer panel, because no code path started the
+match. `conn.on('open')` now starts the run itself (hiding the overlay,
+clearing any coach tour, clearing pause) and announces
+`CO-OP ONLINE · YOUR FRIEND IS IN THE FIELD`.
+
+Verified: no same-screen entry points remain, the overlay shows the single room
+code field and `PLAY ▸`, a short code is rejected with plain words, and the
+fire sheet paints.
+**Not verified:** two-machine internet play end to end — this sandbox cannot
+reach the PeerJS broker.
