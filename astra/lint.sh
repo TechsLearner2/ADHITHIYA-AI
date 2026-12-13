@@ -23,8 +23,18 @@ node --check /tmp/astra-guard.js
 node --check /tmp/astra-main.js
 echo "syntax: OK"
 # no-undef under real ES semantics: flags strict-mode assignment to undeclared names
-cp /tmp/astra-main.js astra/.lint-main.js
-npx --yes eslint@9 --no-config-lookup --config astra/eslint.config.js astra/.lint-main.js || {
-  rc=$?; rm -f astra/.lint-main.js; echo "STRICT-MODE GATE FAILED"; exit $rc; }
-rm -f astra/.lint-main.js
-echo "strict-mode gate: OK"
+# NOTE: the config's files:['*.js'] is matched relative to the CWD, so this has
+# to run from inside astra/ or ESLint lints nothing and exits 0. That happened
+# for months. Gate is now checked both ways: it must pass, and it must FAIL an
+# undeclared assignment. A gate that cannot fail is worse than no gate.
+cp /tmp/astra-main.js astra/lint-main.js
+npx --yes eslint@9 --no-config-lookup --config astra/eslint.config.js astra/lint-main.js || {
+  rc=$?; rm -f astra/lint-main.js; echo "STRICT-MODE GATE FAILED"; exit $rc; }
+rm -f astra/lint-main.js
+cp /tmp/astra-main.js astra/lint-main.js
+printf '\nzzUndeclared = 1;\n' >> astra/lint-main.js
+if npx --yes eslint@9 --no-config-lookup --config astra/eslint.config.js astra/lint-main.js >/dev/null 2>&1; then
+  rm -f astra/lint-main.js; echo "GATE IS BLIND: accepted an undeclared assignment"; exit 1
+fi
+rm -f astra/lint-main.js
+echo "strict-mode gate: OK (and proven able to fail)"

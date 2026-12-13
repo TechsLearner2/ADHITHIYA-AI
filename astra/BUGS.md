@@ -842,3 +842,67 @@ script now runs a negative control — it appends an undeclared assignment and
 no gate.
 
 Still to port back here: the same two changes.
+
+## v10.5 · the coach tour ate the clicks
+
+**#98 — "the hero doesn't cast anything with click and space."** Reproduced
+deterministically: a real pointer-down on the canvas plus a real Space keydown
+produced **zero shots**. Cause: 400 ms after START the guided tour calls
+`startCoach()`, which sets `paused = true` and nothing else. `fire()` returns
+immediately when paused, so every cast was discarded. The tour renders as a
+small tooltip with a spotlight hole and **no dimming**, so the battlefield looks
+completely live while it silently eats input. The player has no way to know.
+
+Fixed in four places, because any one of them alone would have left a trap:
+1. `fire()` clears a stale pause (one that has no visible overlay owning it)
+   instead of dropping the cast.
+2. `togglePause()` can always *release* a pause now, even with the tour open, and
+   always removes the pause panel when it does. It used to refuse whenever a
+   story card, tour or how-to panel was open, and none of those three reliably
+   cleared the pause -- so the field could be frozen with no overlay and no exit.
+3. The tour itself is dimmed (`background:rgba(8,5,14,.55)`) so it reads as
+   modal, and clicking the dim ends it.
+4. The tour's own click handler no longer leaks through to a dead battlefield.
+
+Verified: raw start + immediate cast = 0 shots (reproduces the report);
+after dismissing the tour = 2 shots; pause toggled twice then cast = 2 shots.
+
+**#99 — "I can't see the other player."** Two separate faults.
+**(a) Off-screen.** The camera is locked to player one. The partner spawns 90 px
+away and then walks, and once they are 400+ px away there is nothing on screen
+at all -- measured, they end up 448 px from the hero and invisible. Added an
+edge pointer with a bearing arrow and the distance in metres.
+**(b) Unmarked.** Nothing distinguished the partner from an Asura. They now
+carry a permanent `FRIEND` marker and a health bar, and a `beacon` flash for the
+first 2.5 s after the link opens.
+Also repaired: `mpDrawPeers` had been broken by an earlier edit that pushed the
+name-tag and health-bar block *outside* the draw loop, so it referenced a stale
+`p` and players were drawn without either.
+
+**#100 — the village art was a diagram.** Rebuilt `drawBuilding` from scratch:
+- Walls are projected parallelograms, and openings are addressed in **wall
+  coordinates** (u along the wall, v up it), so a window sits on the wall at
+  every camera angle instead of sliding off it.
+- Painter's order by **screen Y**, both for the four walls and for the roof
+  planes. The previous metric was distance from the footprint centre, which
+  mis-sorted faces whenever the camera orbit passed certain angles -- that is
+  what draped the veranda across the roof and showed a blank cream panel where a
+  wall should be.
+- One hip roof for every type (four planes to a ridge) with course lines, then
+  a per-type ornament **at the ridge**: a chhatri dome, a three-tier shikhara
+  tower, or a finial. Full-footprint ornaments covered walls and windows.
+- Veranda slab and posts, a doorway with a carved frame, lighting, corner
+  pilasters, a plinth course, and a lamp that spills warm light.
+- Buildings are depth-sorted before drawing so adjacent roofs stop clipping.
+- Two wall colours were near-white and blew out at dusk; toned down.
+
+**#101 — the lint gate was blind.** `eslint.config.js` declares
+`files:['*.js']`, which ESLint matches **relative to the working directory**. Run
+from the repo root it matched no file and exited 0 having linted nothing --
+proven by appending `zzUndeclared = 1;` and still getting exit 0. Changed to
+`'**/*.js'`, and `lint.sh` now runs a **negative control**: it appends an
+undeclared assignment and fails the build if ESLint accepts it.
+
+**Not verified:** two-machine internet play. This sandbox cannot reach
+`0.peerjs.com`, so the link, the marker and the pointer are verified against a
+simulated packet stream, not a real peer.

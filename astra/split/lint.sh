@@ -1,15 +1,14 @@
 #!/bin/sh
 # Syntax + strict-mode gate for the game script.
 #
-# The game script runs under 'use strict', where assigning to an undeclared name
-# throws ReferenceError and kills the whole page. jsdom does NOT enforce that, so
-# a passing jsdom test says nothing about it. This runs the semantics that
-# actually matter, in a real engine, before anything ships.
+# Why this exists: the game script runs under 'use strict', where assigning to
+# an undeclared name throws ReferenceError and kills the whole page. jsdom does
+# NOT enforce that rule, so a passing jsdom test says nothing about it -- a
+# real Chrome reported "Uncaught ReferenceError: DRAW is not defined" on a page
+# every jsdom test had called healthy. This runs the semantics that actually
+# matter, in a real engine, before anything ships.
 #
-# A gate that cannot fail is worse than no gate. This one is checked both ways:
-# it must pass on the game, and it must FAIL on a deliberately undeclared name.
-#
-# usage: ./lint.sh
+# usage: sh astra/lint.sh
 set -e
 cd "$(dirname "$0")"
 python3 - <<'PY'
@@ -23,15 +22,19 @@ PY
 node --check /tmp/astra-guard.js
 node --check /tmp/astra-main.js
 echo "syntax: OK"
-run(){ cp /tmp/astra-main.js lint-main.js
-  npx --yes eslint@9 --no-config-lookup --config eslint.config.js lint-main.js
-  rc=$?; rm -f lint-main.js; return $rc; }
-run || { echo "STRICT-MODE GATE FAILED"; exit 1; }
-# negative control: the gate must reject an undeclared assignment
+# no-undef under real ES semantics: flags strict-mode assignment to undeclared names
+# NOTE: the config's files:['*.js'] is matched relative to the CWD, so this has
+# to run from inside astra/ or ESLint lints nothing and exits 0. That happened
+# for months. Gate is now checked both ways: it must pass, and it must FAIL an
+# undeclared assignment. A gate that cannot fail is worse than no gate.
+cp /tmp/astra-main.js lint-main.js
+npx --yes eslint@9 --no-config-lookup --config eslint.config.js lint-main.js || {
+  rc=$?; rm -f lint-main.js; echo "STRICT-MODE GATE FAILED"; exit $rc; }
+rm -f lint-main.js
 cp /tmp/astra-main.js lint-main.js
 printf '\nzzUndeclared = 1;\n' >> lint-main.js
 if npx --yes eslint@9 --no-config-lookup --config eslint.config.js lint-main.js >/dev/null 2>&1; then
-  rm -f lint-main.js; echo "GATE IS BLIND: it accepted an undeclared assignment"; exit 1
+  rm -f lint-main.js; echo "GATE IS BLIND: accepted an undeclared assignment"; exit 1
 fi
 rm -f lint-main.js
 echo "strict-mode gate: OK (and proven able to fail)"

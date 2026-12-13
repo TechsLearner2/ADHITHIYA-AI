@@ -298,7 +298,7 @@ body.lefty #leftPad{left:auto!important;right:14px!important}body.lefty #rightPa
 .tg{display:inline-block;font-size:8px;letter-spacing:.1em;padding:2px 6px;border-radius:4px;margin:3px 3px 0 0;font-weight:800}.tg.ok{background:#2a5a3a;color:#bfffd0}.tg.lk{background:#5a2a3a;color:#ffc0cc}.tg.in{background:#3a3560;color:#d6d0ff}
 .hp{font-size:12px;line-height:1.7;color:#d8cbd6;margin:6px 0}.hp b{color:#ffe1a0}.hp ul,.hp ol{margin:6px 0 10px 18px;padding:0}.hp h4{margin:14px 0 4px;color:#ffdb96;font-size:11px;letter-spacing:.2em}
 .hfoot{display:flex;gap:8px;justify-content:space-between;flex-wrap:wrap;margin-top:12px}
-#coach{position:fixed;inset:0;z-index:13;display:none}#cSpot{position:fixed;border-radius:12px;box-shadow:0 0 0 9999px rgba(8,5,14,.82),0 0 0 3px #ffd27b,0 0 24px 6px #ffd27b88;transition:all .3s;pointer-events:none}
+#coach{position:fixed;inset:0;z-index:13;display:none;background:rgba(8,5,14,.55)}#cSpot{position:fixed;border-radius:12px;box-shadow:0 0 0 9999px rgba(8,5,14,.82),0 0 0 3px #ffd27b,0 0 24px 6px #ffd27b88;transition:all .3s;pointer-events:none}
 #cTip{position:fixed;width:min(340px,92vw);background:linear-gradient(145deg,#2a1c34,#130d1c);border:1px solid #f1c77b;border-radius:12px;padding:14px 16px;box-shadow:0 10px 40px #000c}
 #cTip h3{margin:0 0 6px;color:#ffe1a0;font-size:14px;letter-spacing:.1em}#cTip p{margin:0 0 10px;font-size:12px;line-height:1.6;color:#e2d6e2}#cTip .cb{display:flex;gap:6px;justify-content:space-between;align-items:center}#cTip small{font-size:9px;color:#a99bac}#cTip button{padding:9px 14px;font-size:11px}
 
@@ -1631,6 +1631,13 @@ function drawLayout(V){const T=map.temple,strk=(p,w,col)=>{c.strokeStyle=col;c.l
 }
 /* --- LIVING PROPS: trees + buildings must stand upright as the camera orbits, so
    they are drawn live (not baked into the ground cache). ---- */
+let _bldSorted=[],_bldKey='';
+function sortedBuildings(){
+ const k=buildings.length+':'+(buildings[0]?(buildings[0].x+','+buildings[0].y):'')+':'+
+         (buildings[buildings.length-1]?(buildings[buildings.length-1].x+','+buildings[buildings.length-1].y):'');
+ if(k!==_bldKey){_bldKey=k;_bldSorted=buildings.slice().sort((p,q)=>(p.y+p.h)-(q.y+q.h))}
+ return _bldSorted;
+}
 function drawProps(){
  const V=VIL[vi()];
  for(const t of LAY.trees){
@@ -1653,7 +1660,10 @@ function drawProps(){
    c.beginPath();c.arc(0,-lift-r*.22,r*.74,Math.PI*.18,Math.PI*.82);c.stroke();
    c.restore();
  }
- for(const b of buildings)drawBuilding(b);
+ /* Painter's order by the building's NEAR edge. Without this, two adjacent
+    houses drew in array order and whichever came second sat on top regardless
+    of depth, so roofs clipped through each other. */
+ for(const b of sortedBuildings())drawBuilding(b);
 }
 
 /* =====================================================================
@@ -1782,9 +1792,10 @@ function mpHurt(p,dmg){
 /* ---------------- drawing the second player ---------------- */
 function mpDrawPeers(){
  if(!mp.on)return;
+ /* player two, when they exist: couch, or the partner's avatar online */
  const list=[];
  if(mp.p2)list.push(mp.p2);
- if(mp.peer&&mp.peer.actor)list.push(mp.peer.actor);
+ if(mp.mode==='online'&&mp.peer&&mp.peer.actor)list.push(mp.peer.actor);
  for(const p of list){
    if(p===mp.p2&&mp.mode==='online')continue;
    if(offV(p,120))continue;
@@ -1797,14 +1808,47 @@ function mpDrawPeers(){
    }
    heroKit(p.x,p.y,elapsed);
    drawHuman(p.x,p.y,p.angle,1.5*sc,p.col.body,p.col.trim,'hero',p.mv?elapsed*1.3:0,0);
-   // name tag so the second player is never lost in a crowd
-   upText(p.x,p.y-46,()=>{
-     c.fillStyle='rgba(255,227,176,.92)';c.font='bold 10px system-ui';c.textAlign='center';
-     c.fillText(mp.mode==='couch'?'P2':'FRIEND',p.x,p.y-46);
-     const w=34,h=4;
-     c.fillStyle='rgba(0,0,0,.45)';c.fillRect(p.x-w/2,p.y-40,w,h);
-     c.fillStyle='#7dffc8';c.fillRect(p.x-w/2,p.y-40,w*clamp(p.hp/p.maxHp,0,1),h);
+   /* a permanent marker over the partner. Without it there was no way to tell
+      your friend from an Asura, and a partner standing still was invisible. */
+   upText(p.x,p.y-58,()=>{
+     const bob=Math.sin(elapsed*3)*2;
+     c.fillStyle='#8fd8ff';c.strokeStyle='rgba(0,0,0,.45)';c.lineWidth=2;
+     c.beginPath();c.moveTo(p.x,p.y-46+bob);c.lineTo(p.x-6,p.y-54+bob);c.lineTo(p.x+6,p.y-54+bob);c.closePath();c.fill();c.stroke();
+     c.font='bold 9px system-ui';c.textAlign='center';
+     c.fillStyle=p.beacon>0?'#ffffff':'#bfe9ff';
+     c.fillText(mp.mode==='couch'?'P2':'FRIEND',p.x,p.y-62+bob);
    });
+   /* small health bar, so you can see when they need help */
+   upText(p.x,p.y-40,()=>{
+     const bw=34,bh=4;
+     c.fillStyle='rgba(0,0,0,.45)';c.fillRect(p.x-bw/2,p.y-40,bw,bh);
+     c.fillStyle='#7dffc8';c.fillRect(p.x-bw/2,p.y-40,bw*clamp(p.hp/p.maxHp,0,1),bh);
+   });
+   if(p.beacon>0)p.beacon-=1/60;
+ }
+ /* The camera is locked to player one, so an online partner who walks out of
+    frame cannot be found by looking. This pointer is the reason the report
+    "I can't see the other player" had no answer before. */
+ if(mp.mode==='online'&&mp.peer&&mp.peer.actor&&!offV(mp.peer.actor,0)){
+   const q=mp.peer.actor;
+   const rx=q.x-camera.x, ry=q.y-camera.y;
+   const sx=W/2+(rx*camTx+ry*camTy)*ZOOM, sy=H/2+(-rx*camTy+ry*camTx)*ZOOM*TILT;
+   const off=sx<0||sx>W||sy<0||sy>H;
+   if(off){
+     c.save();c.setTransform(D,0,0,D,0,0);
+     const pad=58;
+     const lim=(v,lo,hi)=>Math.max(lo,Math.min(hi,v));
+     const cx=lim(sx,pad,W-pad), cy=lim(sy,pad,H-pad);
+     c.translate(cx,cy);
+     c.save();c.rotate(Math.atan2(sy-H/2,sx-W/2));
+     c.fillStyle='rgba(10,20,32,.78)';c.beginPath();c.arc(0,0,18,0,TAU);c.fill();
+     c.strokeStyle='#8fd8ff';c.lineWidth=2;c.stroke();
+     c.fillStyle='#cfeeff';c.beginPath();c.moveTo(12,0);c.lineTo(-4,-8);c.lineTo(-4,8);c.closePath();c.fill();
+     c.restore();
+     c.fillStyle='#8fd8ff';c.font='bold 10px system-ui';c.textAlign='center';
+     c.fillText('FRIEND '+Math.round(Math.hypot(q.x-hero.x,q.y-hero.y)/26)+'m',0,33);
+     c.restore();
+   }
  }
 }
 
@@ -1970,6 +2014,8 @@ function wireDataChannel(conn){
   mp.peer=mp.peer||{};
   if(mp.role==='host'){netSend({k:'seed',s:mapSeed||1})}
   netSend({k:'hi'});
+  /* the guest's avatar is created by the host's own 'hi' handler above */
+  if(mp.role==='guest'&&!mp.peer.actor){mp.peer.actor=newPlayer(hero.x-90,hero.y,P2COL);mp.peer.actor.beacon=2.5}
   /* the player reported that it "connects then nothing happens". It really did
      connect and then sit on the multiplayer panel, because nothing started the
      match. Start one, from whichever screen they are on. */
@@ -1994,7 +2040,13 @@ function netRandSeed(){return (Math.random()*1e9)|0}
 function netRecv(m){
  if(!mp.peer)mp.peer={};
  if(m.k==='hi'){                       // guest announced itself
-   mp.peer.actor=newPlayer(hero.x+60,hero.y,P2COL);
+   /* Spawn the partner IN VIEW and mark them, so "where is my friend" has an
+      answer from the first frame. Before this, the body was created at
+      hero.x+60 and only ever moved when an input packet arrived, so a player
+      who was not pressing keys was an invisible dot behind the hero. */
+   mp.peer.actor=newPlayer(hero.x+90,hero.y,P2COL);
+   mp.peer.actor.beacon=2.5;
+   toast('YOUR FRIEND · BLUE MARKER');
  }
  if(m.k==='seed'&&mp.role==='guest'){ seedMap(m.s); }
  if(m.k==='in'){ mp.peer.in=m; }
@@ -2029,7 +2081,7 @@ function applySnapshot(m){
  if(m.w!==undefined&&m.w!==wave){wave=m.w;updateHud()}
  if(m.h&&mp.peer){                    // the host's hero, drawn as our peer
    const a=mp.peer.actor||(mp.peer.actor=newPlayer(m.h[0],m.h[1],P2COL));
-   a.tx=m.h[0];a.ty=m.h[1];a.angle=m.h[2]||0;a.hp=m.h[3];a.maxHp=140;a.mv=!!m.h[4];
+   a.tx=m.h[0];a.ty=m.h[1];a.angle=m.h[2]||0;a.hp=m.h[3];a.maxHp=a.maxHp||140;a.mv=!!m.h[4];
  }
  if(m.p&&mp.role==='guest'){          // host's view of us: authoritative health
    hero.hp=m.p[3];
@@ -2475,6 +2527,17 @@ function ultimate(){if(!hero||!active||paused||ritual||storyOn||bossKills<3||ult
  astras.forEach((a,i)=>{const q=i*TAU/astras.length,x=hero.x+Math.cos(q)*90,y=hero.y+Math.sin(q)*90;allies.push({mode:'clone',role:i%3,seed:i*3,x,y,a:q,t:20,cd:rand(0,.4),rate:Math.max(.45,a.rate*1.5),dmg:a.damage*hero.power*1.1*Math.max(1,.45/Math.max(.2,a.rate*1.5)*1.6),color:a.color,sk:a.kind==='serpent'?'serpent':'ally',pw0:hero.power,r0:hero.rate,name:a.short||a.name.slice(0,5)});ring(x,y,a.color,90)});
  ring(hero.x,hero.y,'#ffe28a',360);shake=14;toast('ULTIMATE · ASTRA SHADOWS ARISE');sound(110,.6,'sawtooth',.06);burst(hero.x,hero.y,'#ffe28a',40,300)}
 function fire(){
+ /* A paused field must never silently swallow a cast. This was the reported
+    "the hero doesn't cast anything with click and space": the coach tour sets
+    paused=true, the cast is dropped one line later, and nothing on screen says
+    why. Same for the story card and the how-to panel -- three overlays each
+    paused the world and each refused to restart it. Now one of them owns the
+    pause and a press that would have cast clears it. */
+ if(paused&&active&&!ritual){
+  if(!storyOn&&!coachOn&&!howOpen&&$('upgrade').style.display!=='grid'&&$('codex').style.display!=='grid'){
+   paused=false;const pv=$('pauseOv');if(pv)pv.style.display='none';
+  }
+ }
  if(!hero||!active||paused||ritual||hero.fire>0)return;
  if(upaBroken)return;   // the astra has turned and must be withdrawn first
  let a=astras[astraIndex],ang=hero.angle+(divine?.effect==='durga'?rand(-.06,.06):0),boost=divine?.effect==='durga'||divine?.effect==='hanuman'?1.65:1;
@@ -3293,9 +3356,9 @@ const SUN={x:-.55,y:-.72,h:26};                    // sun up-left: shadows fall 
 const BHOUSE=[
  {wall:'#cbb79a', wallD:'#a8927a', roof:'thatch', accent:'#8a6a3a'},   // mud-plaster hut, thatched
  {wall:'#c4785a', wallD:'#9c5a44', roof:'tile',   accent:'#7a3a28'},   // terracotta brick, tiled
- {wall:'#d8cbb0', wallD:'#b3a488', roof:'dome',   accent:'#c9a24a'},   // lime-washed, domed shrine-house
+ {wall:'#c9b28c', wallD:'#a6916c', roof:'dome',   accent:'#c9a24a'},   // lime-washed, domed shrine-house
  {wall:'#b9825c', wallD:'#96623f', roof:'shikhara',accent:'#a8763a'},  // carved stone, stepped tower
- {wall:'#e0d3b4', wallD:'#bcae93', roof:'flat',   accent:'#b8563c'}    // flat-roof house, painted door
+ {wall:'#cdb894', wallD:'#ab9873', roof:'flat',   accent:'#b8563c'}    // flat-roof house, painted door
 ];
 function roofThatch(cx,ry,hw,rh,base,accent){
  const g=c.createLinearGradient(cx,ry-rh,cx,ry);
@@ -3319,79 +3382,201 @@ function roofTile(cx,ry,hw,rh){
    height is applied on the screen Y axis, so the box is projected from the world,
    not faked by a sprite. Rotation is absolute (not incremental), so edges meet. */
 function drawBuilding(b){
+ /* A building is a rotated box projected from the world, not a sprite. The
+    footprint corners come from the same transform the camera uses, height is
+    applied on screen Y, and every wall is a parallelogram -- which means a
+    point (u along the wall, v up the wall) maps exactly by interpolation, so
+    windows and doors sit ON the wall at every camera angle instead of sliding
+    off it. That, a single sun direction, a real pitched roof and a veranda are
+    what turn the flat pentagons into houses. */
  const w=b.w,h=b.h,seed=b.seed,st=BHOUSE[b.type%5];
  const cx=b.x+w/2, cy=b.y+h/2;
- const Hh=Math.min(38,16+h*.20)*ZOOM;        /* wall height in screen px */
- const RH=Math.min(40,16+h*.15)*ZOOM;        /* roof rise in screen px */
- const co=camTx,si=camTy;                     /* R(-yaw): [c s; -s c] */
- /* world point -> screen px, mirroring the camera transform exactly */
+ const Hh=Math.min(30,14+h*.19)*ZOOM;        /* wall height in screen px */
+ const RH=Math.min(34,17+h*.17)*ZOOM;        /* roof rise in screen px */
+ const co=camTx,si=camTy;
  const S=(x,y)=>{const rx=x-camera.x,ry=y-camera.y;
    return [W/2+( rx*co+ry*si)*ZOOM, H/2+(-rx*si+ry*co)*ZOOM*TILT]};
- const P=(lx,ly)=>S(cx+lx,cy+ly);
- const shadow=P(0,0);
- c.save();c.setTransform(D,0,0,D,0,0);        /* drop the world transform: draw in screen px */
- c.fillStyle='rgba(4,3,10,.30)';
- c.beginPath();c.ellipse(shadow[0],shadow[1]+3,w*.60*ZOOM,h*.30*ZOOM*TILT,0,0,TAU);c.fill();
- /* four ground corners, rotated, then the same corners lifted for the roof */
- const A=P(-w/2,-h/2),B=P(w/2,-h/2),Cc=P(w/2,h/2),Dd=P(-w/2,h/2);
- const up=(q,d)=>[q[0],q[1]-d];
- const A2=up(A,Hh),B2=up(B,Hh),C2=up(Cc,Hh),D2=up(Dd,Hh);
- const quads=[[A,B,B2,A2],[B,Cc,C2,B2],[Cc,Dd,D2,C2],[Dd,A,A2,D2]];
- /* painter's order: draw the faces furthest from the camera first */
- const order=quads.map((q,n)=>{const mx=(q[0][0]+q[1][0])/2,my=(q[0][1]+q[1][1])/2;
-   return {q,n,d:(mx-shadow[0])**2+(my-shadow[1])**2}}).sort((a,b)=>b.d-a.d);
- const tone=[_shade(st.wallD,.74),_shade(st.wallD,.92),st.wall,_tint(st.wall,.15)];
- /* The four wall shades are assigned per BUILDING COLOUR, never by draw order.
-    Previously the tone came from `oi` (the painter's-order index), so as soon as
-    the camera rotated far enough for the sorted order to change, every wall of
-    the house swapped shade mid-turn. Measured: 46.5% of small camera steps
-    changed at least one wall, and all four could swap at once -- that is the
-    flickering. Taking the tone from the face's own corner colour keeps each
-    wall stable for the whole orbit and still shades the four sides differently. */
- const WALLC=[0,1,2,3];
- for(let oi=0;oi<4;oi++){
-   const faceN=order[oi].n;
-   const q=order[oi].q;
-   const g=c.createLinearGradient(q[0][0],q[0][1],q[1][0],q[1][1]);
-   const t=tone[WALLC[faceN]];g.addColorStop(0,_shade(t,1.06));g.addColorStop(1,_shade(t,.86));
-   c.fillStyle=g;c.beginPath();c.moveTo(q[0][0],q[0][1]);c.lineTo(q[1][0],q[1][1]);c.lineTo(q[2][0],q[2][1]);c.lineTo(q[3][0],q[3][1]);c.closePath();c.fill();
-   c.strokeStyle='rgba(20,12,6,.35)';c.lineWidth=1;c.stroke();
+ const C=[S(cx-w/2,cy-h/2),S(cx+w/2,cy-h/2),S(cx+w/2,cy+h/2),S(cx-w/2,cy+h/2)];
+ const mid=S(cx,cy);
+ c.save();c.setTransform(D,0,0,D,0,0);
+ /* one sun for the whole town: up-left, so shade always falls down-right */
+ const sg_=c.createLinearGradient(C[0][0],C[0][1],C[2][0]+Hh,C[2][1]+Hh*.5);
+ sg_.addColorStop(0,'rgba(5,4,11,.48)');sg_.addColorStop(1,'rgba(5,4,11,0)');
+ c.fillStyle=sg_;c.beginPath();
+ c.moveTo(C[0][0],C[0][1]);c.lineTo(C[1][0],C[1][1]);
+ c.lineTo(C[2][0]+Hh*.55,C[2][1]+Hh*.26);c.lineTo(C[3][0]+Hh*.55,C[3][1]+Hh*.30);
+ c.closePath();c.fill();
+ /* walls, furthest from the viewer first, each with its own stable shade */
+ const order=[0,1,2,3].map(n=>{const q0=C[n],q1=C[(n+1)%4];
+   return {n,q0,q1,sy:(q0[1]+q1[1])/2}})
+   .sort((a,b2)=>a.sy-b2.sy);            /* top of screen first, front face last */
+ const tone=[_shade(st.wallD,.70),_shade(st.wallD,.88),st.wall,_tint(st.wall,.14)];
+ const quad=(q0,q1,v0,v1)=>{
+   c.beginPath();
+   c.moveTo(q0[0],q0[1]-Hh*v0);c.lineTo(q1[0],q1[1]-Hh*v0);
+   c.lineTo(q1[0],q1[1]-Hh*v1);c.lineTo(q0[0],q0[1]-Hh*v1);c.closePath();
+ };
+ /* openings live in wall coordinates: u along the wall, v up it */
+ const wallAt=(o,u,v)=>[o.q0[0]+(o.q1[0]-o.q0[0])*u, o.q0[1]+(o.q1[1]-o.q0[1])*u-Hh*v];
+ const rect=(o,u0,u1,v0,v1)=>{c.beginPath();
+   const a=wallAt(o,u0,v0),b2=wallAt(o,u1,v0),d2=wallAt(o,u1,v1),e2=wallAt(o,u0,v1);
+   c.moveTo(a[0],a[1]);c.lineTo(b2[0],b2[1]);c.lineTo(d2[0],d2[1]);c.lineTo(e2[0],e2[1]);c.closePath()};
+ for(const o of order){
+   const t=tone[o.n];
+   const g=c.createLinearGradient(o.q0[0],o.q0[1],o.q1[0],o.q1[1]);
+   g.addColorStop(0,_shade(t,1.05));g.addColorStop(1,_shade(t,.85));
+   c.fillStyle=g;quad(o.q0,o.q1,0,1);c.fill();
+   c.fillStyle='rgba(26,17,9,.30)';quad(o.q0,o.q1,0,.16);c.fill();     /* plinth course */
+   c.strokeStyle='rgba(18,11,5,.44)';c.lineWidth=1.1;quad(o.q0,o.q1,0,1);c.stroke();
+   for(const u of [0,.02,.98,1]){                                       /* corner pilasters */
+     const px=o.q0[0]+(o.q1[0]-o.q0[0])*u, py=o.q0[1]+(o.q1[1]-o.q0[1])*u;
+     c.fillStyle='rgba(255,238,200,.12)';c.fillRect(px-1.4,py-Hh,2.8,Hh);
+   }
  }
- /* roof: the top quad, lifted by the roof rise and inset */
- const ins=(q,t)=>{const mx=(q[0][0]+q[1][0]+q[2][0]+q[3][0])/4,my=(q[0][1]+q[1][1]+q[2][1]+q[3][1])/4;
-   return q.map(p=>[p[0]+(mx-p[0])*t,p[1]+(my-p[1])*t])};
- const top=[A2,B2,C2,D2];
- const over=ins(top,-.10), apex=ins(top,.55).map(p=>[p[0],p[1]-RH]);
- const roofCols=st.roof==='thatch'?['#b98a4e','#a2773f','#8c6535','#7a5730']:
-   st.roof==='tile'?['#c05a45','#a94b39','#93402f','#7c3527']:
-   st.roof==='dome'?['#efe6cf','#d6c8a8','#bdae8c','#a8987a']:['#d9c9a6','#c3b08b','#ad9b78','#97865f'];
- /* eave band */
- c.fillStyle=_shade(st.wallD,.62);
- c.beginPath();c.moveTo(over[0][0],over[0][1]);for(let n=1;n<4;n++)c.lineTo(over[n][0],over[n][1]);c.closePath();c.fill();
- const rq=[[over[0],over[1],apex[1],apex[0]],[over[1],over[2],apex[2],apex[1]],[over[2],over[3],apex[3],apex[2]],[over[3],over[0],apex[0],apex[3]]];
- const rorder=rq.map((q,n)=>{const mx=(q[0][0]+q[1][0])/2,my=(q[0][1]+q[1][1])/2;return {q,n,d:(mx-shadow[0])**2+(my-shadow[1])**2}}).sort((a,b)=>b.d-a.d);
- for(let oi=0;oi<4;oi++){const q=rorder[oi].q;c.fillStyle=roofCols[oi%4];
-   c.beginPath();c.moveTo(q[0][0],q[0][1]);c.lineTo(q[1][0],q[1][1]);c.lineTo(q[2][0],q[2][1]);c.lineTo(q[3][0],q[3][1]);c.closePath();c.fill();
-   c.strokeStyle='rgba(25,14,6,.30)';c.lineWidth=.9;c.stroke()}
- /* doors + lit windows on the front-most wall */
- const fw=order[3].q;
- for(let wi=0;wi<3;wi++){
-   const t0=.22+wi*.28;
-   const mid=(a,b2,tt)=>[a[0]+(b2[0]-a[0])*tt,a[1]+(b2[1]-a[1])*tt];
-   const g0=mid(fw[0],fw[1],t0), g1=mid(fw[3],fw[2],t0);
-   const height=Hh*(wi===1?.62:.34), wide=Math.max(3,Math.hypot(fw[1][0]-fw[0][0],fw[1][1]-fw[0][1])*.10);
-   const lit=((seed+wi*7)%3)<2;
-   const nx=(fw[1][0]-fw[0][0])||0, ny=(fw[1][1]-fw[0][1])||0, nl=Math.hypot(nx,ny)||1;
-   c.fillStyle=lit?'#ffcf87':'#3d2f24';
-   c.fillRect(g1[0]-wide/2,g1[1]-height,wide,height);
-   if(lit){c.fillStyle='rgba(255,207,135,.16)';c.fillRect(g1[0]-wide,g1[1]-height-2,wide*2,height+4)}
-   else {c.fillStyle='rgba(20,14,10,.6)';c.fillRect(g1[0]-wide/2,g1[1]-height,wide,height)}
-   /* eaves shading under the roofline */
-   c.fillStyle='rgba(0,0,0,.16)';c.fillRect(g0[0],g0[1],wide*.5,.8);
+ /* --- the two faces that look at the camera get the detail --- */
+ for(let fi=2;fi<4;fi++){
+   const o=order[fi];
+   const litBase=((seed+o.n*5)%3);
+   /* doorway with a carved frame */
+   c.fillStyle='#1e1409';rect(o,.455,.545,.02,.42);c.fill();
+   c.fillStyle='rgba(255,190,110,'+(0.14+0.06*litBase)+')';rect(o,.468,.532,.05,.37);c.fill();
+   c.fillStyle='#43290f';rect(o,.44,.455,.02,.44);c.fill();rect(o,.545,.56,.02,.44);c.fill();
+   c.fillStyle='#5a3a18';rect(o,.43,.57,.44,.49);c.fill();
+   /* two windows, lit or shuttered, with a sill and lintel */
+   for(const uc of [.20,.80]){
+     const lit=((seed+Math.round(uc*10)+o.n*7)%3)<2;
+     c.fillStyle='#3a2413';rect(o,uc-.085,uc+.085,.40,.72);c.fill();
+     c.fillStyle=lit?'#ffcd85':'#2b1e13';rect(o,uc-.065,uc+.065,.43,.69);c.fill();
+     if(lit){c.fillStyle='rgba(255,205,133,.16)';rect(o,uc-.13,uc+.13,.38,.76);c.fill()}
+     c.strokeStyle='rgba(40,26,14,.75)';c.lineWidth=.9;     /* glazing bars */
+     c.beginPath();c.moveTo(wallAt(o,uc,.43)[0],wallAt(o,uc,.43)[1]);
+     c.lineTo(wallAt(o,uc,.69)[0],wallAt(o,uc,.69)[1]);c.stroke();
+     c.fillStyle='#4a3018';rect(o,uc-.095,uc+.095,.37,.40);c.fill();   /* sill */
+     c.fillStyle='rgba(255,240,205,.10)';rect(o,uc-.095,uc+.095,.72,.755);c.fill(); /* lintel */
+   }
+   /* eave shadow across the top of the wall: the depth cue that was missing */
+   /* the gradient has to be built from THIS face's own coordinates. Building it
+      once at the footprint centre painted the whole wall face flat, which is
+      what made some houses show a blank panel instead of a shadow. */
+   const ey=(o.q0[1]+o.q1[1])/2;
+   const eg=c.createLinearGradient(0,ey-Hh,0,ey-Hh*.5);
+   eg.addColorStop(0,'rgba(10,6,2,.32)');eg.addColorStop(1,'rgba(10,6,2,0)');
+   c.fillStyle=eg;quad(o.q0,o.q1,.62,1);c.fill();
  }
+ /* --- roof ---
+    One hip roof for every house: four planes running from the eaves up to a
+    ridge over the middle. Each type then adds its own ornament on top. Five
+    independent roof builders was five chances to be wrong, and four of them
+    were: the flat one washed out, the stepped one read as a screen door and the
+    dome covered the walls. */
+ const eave=C.map(q=>[q[0]+(mid[0]-q[0])*-.09, q[1]-Hh+2]);
+ const RC={thatch:['#c9a266','#ad8348','#8d6836','#735229'],
+           tile:  ['#c4614a','#aa4d3a','#8f3f2f','#75332a'],
+           dome:  ['#d9cdb4','#c2b294','#a89877','#8f8069'],
+           shikhara:['#d2bf9d','#b8a37c','#9e8a67','#847356'],
+           flat:  ['#dccdaa','#c3b18d','#ab9977','#93835f']};
+ const cols=RC[st.roof]||RC.thatch;
+ const longW=w>=h, rl=(longW?w:h)*.28;
+ const r0=longW?S(cx-rl,cy):S(cx,cy-rl), r1=longW?S(cx+rl,cy):S(cx,cy+rl);
+ const R0=[r0[0],r0[1]-Hh-RH], R1=[r1[0],r1[1]-Hh-RH];
+ if(st.roof==='flat'){
+   c.fillStyle=cols[1];c.beginPath();
+   c.moveTo(eave[0][0],eave[0][1]);for(let n=1;n<4;n++)c.lineTo(eave[n][0],eave[n][1]);c.closePath();c.fill();
+   c.strokeStyle='rgba(30,20,10,.34)';c.lineWidth=1;c.stroke();
+   c.strokeStyle='rgba(203,179,135,.85)';c.lineWidth=2;c.lineJoin='round';c.beginPath();   /* parapet lip */
+   c.moveTo(eave[0][0],eave[0][1]-1);for(let n=1;n<4;n++)c.lineTo(eave[n][0],eave[n][1]-1);c.closePath();c.stroke();
+   c.fillStyle='#8a4a30';c.beginPath();c.ellipse(mid[0]-9,mid[1]-Hh-3,5,3.2,0,0,TAU);c.fill();   /* water pot */
+   c.fillStyle='#dbbd6e';c.beginPath();c.ellipse(mid[0]+10,mid[1]-Hh-4,7.5,3.2,0,0,TAU);c.fill(); /* drying grain */
+   c.strokeStyle='#a98b52';c.lineWidth=.8;c.beginPath();c.ellipse(mid[0]+10,mid[1]-Hh-4,7.5,3.2,0,0,TAU);c.stroke();
+ }else{
+   const planes=[[eave[0],eave[1],R1,R0],[eave[1],eave[2],R1,R1],
+                 [eave[2],eave[3],R0,R1],[eave[3],eave[0],R0,R0]];
+   const po=planes.map((q,n)=>{const my=(q[0][1]+q[1][1]+q[2][1]+q[3][1])/4;
+     return {q,n,sy:my}}).sort((a,b2)=>a.sy-b2.sy);
+   for(const o of po){
+     const col=cols[o.n%4];
+     const g=c.createLinearGradient(o.q[0][0],o.q[0][1],o.q[2][0],o.q[2][1]);
+     g.addColorStop(0,_shade(col,1.14));g.addColorStop(1,_shade(col,.80));
+     c.fillStyle=g;c.beginPath();
+     c.moveTo(o.q[0][0],o.q[0][1]);c.lineTo(o.q[1][0],o.q[1][1]);
+     c.lineTo(o.q[2][0],o.q[2][1]);c.lineTo(o.q[3][0],o.q[3][1]);c.closePath();c.fill();
+     const nC=st.roof==='thatch'?5:4;      /* courses: straw bundles or tile rows */
+     for(let k=1;k<nC;k++){const f=k/nC;
+       c.strokeStyle=st.roof==='thatch'?'rgba(74,52,26,.26)':'rgba(62,24,12,.30)';
+       c.lineWidth=.8;c.beginPath();
+       c.moveTo(o.q[0][0]+(o.q[2][0]-o.q[0][0])*f,o.q[0][1]+(o.q[2][1]-o.q[0][1])*f);
+       c.lineTo(o.q[1][0]+(o.q[3][0]-o.q[1][0])*f,o.q[1][1]+(o.q[3][1]-o.q[1][1])*f);
+       c.stroke()}
+     c.strokeStyle='rgba(24,14,7,.34)';c.lineWidth=.9;c.stroke();
+   }
+   c.strokeStyle=_shade(cols[1],.70);c.lineWidth=2.4;c.lineCap='round';
+   c.beginPath();c.moveTo(R0[0],R0[1]);c.lineTo(R1[0],R1[1]);c.stroke();
+   /* Ornament sits at the RIDGE, not on the footprint. Full-footprint tiers
+      covered the walls and windows -- the house rendered as a blank cream panel
+      instead of a facade. A tower a third the width reads as a shikhara and
+      cannot hide anything below the roofline. */
+   const span=Math.hypot(eave[0][0]-eave[2][0],eave[0][1]-eave[2][1])*.5;
+   const ry=(R0[1]+R1[1])/2;                       /* ridge height on screen */
+   const tw=Math.max(7,Math.min(16,span*.30));     /* tower half-width */
+   if(st.roof==='dome'){
+     const dr=tw*1.5, dy=ry+1;
+     const dg=c.createRadialGradient(mid[0]-dr*.35,dy-dr*.95,dr*.08,mid[0],dy-dr*.35,dr*1.15);
+     dg.addColorStop(0,'#fffbf2');dg.addColorStop(.55,'#e8dcbf');dg.addColorStop(1,'#a2947a');
+     c.fillStyle='rgba(120,104,74,.30)';c.beginPath();c.ellipse(mid[0],dy+1,dr*.92,dr*.30,0,0,TAU);c.fill();
+     c.fillStyle=dg;c.beginPath();c.ellipse(mid[0],dy,dr,dr*.86,0,Math.PI,TAU);c.fill();
+     c.strokeStyle='rgba(126,110,80,.40)';c.lineWidth=.8;
+     c.beginPath();c.ellipse(mid[0],dy,dr*.62,dr*.55,0,Math.PI,TAU);c.stroke();
+     c.fillStyle='#c9a24a';c.fillRect(mid[0]-1.3,dy-dr*.86-6,2.6,7);
+     c.beginPath();c.arc(mid[0],dy-dr*.86-7,2.2,0,TAU);c.fill();
+   }else if(st.roof==='shikhara'){
+     let w2=tw;
+     const hstep=Math.max(5,tw*.34);
+     for(let k=0;k<3;k++){
+       const top=ry-hstep*(k+1);
+       c.fillStyle=cols[k%4];
+       c.beginPath();
+       c.moveTo(mid[0]-w2,ry-hstep*k);c.lineTo(mid[0]+w2,ry-hstep*k);
+       c.lineTo(mid[0]+w2*.86,top);c.lineTo(mid[0]-w2*.86,top);c.closePath();c.fill();
+       c.strokeStyle='rgba(44,30,16,.34)';c.lineWidth=.8;c.stroke();
+       c.fillStyle='rgba(255,246,220,.16)';c.fillRect(mid[0]-w2,top,w2*2,1.4);
+       w2*=.78;
+     }
+     c.fillStyle='#c9a24a';c.beginPath();c.arc(mid[0],ry-hstep*3-2,2.6,0,TAU);c.fill();
+   }else{
+     c.fillStyle='#c9a24a';c.fillRect(R1[0]-1.3,R1[1]-5,2.6,6);
+   }
+ }
+ /* --- veranda on the front face: a raised slab and two posts --- */
+ const f=order[3], fl=Math.hypot(f.q1[0]-f.q0[0],f.q1[1]-f.q0[1])||1;
+ const vd=Math.min(15,fl*.20);
+ /* outward = away from the footprint centre, measured in SCREEN space. The old
+    version derived it from the wall normal, which pointed inward half the time
+    as the camera turned and draped the veranda across the roof. */
+ const fmx=(f.q0[0]+f.q1[0])/2, fmy=(f.q0[1]+f.q1[1])/2;
+ let nx=fmx-mid[0], ny=fmy-mid[1];
+ const nl=Math.hypot(nx,ny)||1;nx/=nl;ny/=nl;
+ const o2=(q,k)=>[q[0]+nx*k,q[1]+ny*k];
+ const a0=o2(f.q0,vd), a1=o2(f.q1,vd);
+ c.fillStyle='rgba(46,30,15,.46)';c.beginPath();                       /* shadowed paving */
+ c.moveTo(f.q0[0],f.q0[1]);c.lineTo(f.q1[0],f.q1[1]);
+ c.lineTo(a1[0],a1[1]);c.lineTo(a0[0],a0[1]);c.closePath();c.fill();
+ c.fillStyle=_shade(st.wallD,.52);c.beginPath();                       /* the slab edge */
+ c.moveTo(a0[0],a0[1]-1);c.lineTo(a1[0],a1[1]-1);
+ c.lineTo(a1[0],a1[1]-4);c.lineTo(a0[0],a0[1]-4);c.closePath();c.fill();
+ for(const t of [.16,.84]){
+   const p=[f.q0[0]+(f.q1[0]-f.q0[0])*t,f.q0[1]+(f.q1[1]-f.q0[1])*t];
+   const q2=o2(p,vd*.82);
+   c.strokeStyle='#37250f';c.lineWidth=2.1;c.beginPath();c.moveTo(p[0],p[1]-1);c.lineTo(q2[0],q2[1]-1);c.stroke();
+   c.strokeStyle='#dcc095';c.lineWidth=1.3;c.beginPath();c.moveTo(p[0]-nx*.7,p[1]-ny*.7);c.lineTo(q2[0]-nx*.7,q2[1]-1);c.stroke();
+ }
+ /* --- the lamp by the door --- */
+ const lp=o2([f.q0[0]+(f.q1[0]-f.q0[0])*.5, f.q0[1]+(f.q1[1]-f.q0[1])*.5],vd*.5);
+ const gl=c.createRadialGradient(lp[0],lp[1]-Hh*.44,0,lp[0],lp[1]-Hh*.44,17);
+ gl.addColorStop(0,'rgba(255,198,112,.34)');gl.addColorStop(1,'rgba(255,198,112,0)');
+ c.fillStyle=gl;c.beginPath();c.arc(lp[0],lp[1]-Hh*.44,17,0,TAU);c.fill();
+ c.fillStyle='#ffd28c';c.fillRect(lp[0]-1.4,lp[1]-Hh*.44-2.4,2.8,4.8);
  c.restore();
 }
-
 const VIL=[{n:'PANCHAVATI',s:'Raiders swarm the forest hamlet. Hold the temple.',g:'#1d2a21',r:'#38392f',l:'#ffe08a',t:'#3c8a4a'},{n:'KISHKINDHA',s:'The vanara villagers shelter behind you.',g:'#2a2320',r:'#4a3c32',l:'#ffb070',t:'#c8803c'},{n:'DANDAKARANYA',s:'Maya fog hides archers in the deep forest.',g:'#1b1a2c',r:'#2f2a40',l:'#b9a2ff',t:'#6a4cc0'},{n:'LANKA OUTSKIRTS',s:'The fires of Lanka burn. The warlord is near.',g:'#2c1717',r:'#42282a',l:'#ff7a5a',t:'#d03a30'},{n:'SETU BANDHA',s:'Hold the bridge. Asuras guard the sea road.',g:'#13232c',r:'#2e4048',l:'#8fe3ff',t:'#3aa0c8'},
 {n:'KAILASA',s:'Snow and silence. The mountain itself is watching.',g:'#232a33',r:'#3c4652',l:'#cfe6ff',t:'#7fa8c8'},
 {n:'HIRANYAPURA',s:'The golden city of the Asura kings. It burns for them.',g:'#2e2410',r:'#4a3a18',l:'#ffd98a',t:'#a8822a'},
@@ -3817,7 +4002,14 @@ function coachShow(){const S=coachSteps[coachI],tip=$('cTip'),sp=$('cSpot');if(c
  $('cT').textContent=S.t;$('cX').textContent=S.x;$('cN').textContent=(coachI+1)+' / '+coachSteps.length;$('cNext').textContent=coachI===coachSteps.length-1?'START FIGHTING':'NEXT ▸';$('cBack').style.visibility=coachI?'visible':'hidden';
  if(r){const p=8;sp.style.cssText='display:block;left:'+(r.left-p)+'px;top:'+(r.top-p)+'px;width:'+(r.width+2*p)+'px;height:'+(r.height+2*p)+'px';tip.style.visibility='hidden';const th=tip.offsetHeight||150,tw=tip.offsetWidth||320;let ty=r.top+r.height+p+12;if(ty+th>H-8)ty=r.top-p-12-th;if(ty<8)ty=Math.min(H-th-8,Math.max(8,H/2-th/2));tip.style.left=Math.max(8,Math.min(W-tw-8,r.left+r.width/2-tw/2))+'px';tip.style.top=ty+'px';tip.style.visibility='visible'}
  else{sp.style.cssText='display:block;left:50%;top:50%;width:0;height:0';tip.style.left=Math.max(8,W/2-170)+'px';tip.style.top=Math.max(8,H/2-90)+'px'}}
-function startCoach(){if(!active||coachOn)return;coachOn=true;paused=true;coachSteps=buildSteps();coachI=0;$('coach').style.display='block';coachShow()}
+function startCoach(){if(!active||coachOn)return;coachOn=true;paused=true;coachSteps=buildSteps();coachI=0;
+ /* The tour pauses the field, so it has to LOOK like it owns the screen. It
+    used to render as a small tooltip with no dimming, while every click and
+    Space on the "live" battlefield was silently discarded -- the exact thing
+    the player reported as "the hero doesn't cast anything". */
+ const el=$('coach');el.style.display='block';
+ el.onclick=function(e){if(e.target===el)endCoach()};   /* click the dim = leave */
+ coachShow()}
 function endCoach(){if(coachShow.prev)coachShow.prev();coachShow.prev=null;coachOn=false;$('coach').style.display='none';$('cSpot').style.cssText='';TS.set();if($('pauseOv').style.display!=='grid')paused=false;
  if(storyQ){const q=storyQ;storyQ=null;setTimeout(()=>{try{story(q)}catch(e){}},260)}}
 $('cNext').onclick=()=>{if(coachI>=coachSteps.length-1)endCoach();else{coachI++;coachShow()}};$('cBack').onclick=()=>{if(coachI>0){coachI--;coachShow()}};$('cSkip').onclick=endCoach;
@@ -3877,7 +4069,17 @@ function pauseHud(){
    (document.getElementById('codex').style.display!=='grid');
  b.style.display=stuck?'block':'none';
 }
-function togglePause(){if(!active||ritual||storyOn||coachOn||howOpen)return;if(!paused){paused=true;syncSet();syncQ();$('pauseOv').style.display='grid'}else if($('pauseOv').style.display==='grid'){paused=false;$('pauseOv').style.display='none'}}
+function togglePause(){
+ /* Used to refuse whenever a story card, the coach tour or the how-to panel
+    was open -- and none of those three reliably cleared the pause themselves,
+    so the field could end up paused with no overlay and no way back. The player
+    sees a dead game. */
+ if(!active||ritual)return;
+ const blocked=storyOn||coachOn||howOpen;
+ if(blocked&&!paused)return;
+ if(paused&&$('pauseOv').style.display!=='grid'&&!blocked){
+  paused=false;syncSet();syncQ();return;
+ }if(!paused){paused=true;syncSet();syncQ();$('pauseOv').style.display='grid'}else if($('pauseOv').style.display==='grid'){paused=false;$('pauseOv').style.display='none'}}
 $('pauseBtn').addEventListener('pointerdown',e=>{e.preventDefault();togglePause()});$('resumeBtn').onclick=togglePause;$('ultBtn').addEventListener('pointerdown',e=>{e.preventDefault();ultimate()});
 const seen={},saveQ=()=>{try{localStorage.setItem('astraSet',JSON.stringify({vol,perf,lefty:document.body.classList.contains('lefty'),auto:autoAim,hap:haptics}))}catch(e){}};
 function syncQ(){$('lefBtn').textContent='LEFT-HANDED: '+(document.body.classList.contains('lefty')?'ON':'OFF');$('perfBtn').textContent='LOW EFFECTS: '+(perf?'ON':'OFF');$('volR').value=Math.round(vol*100)}

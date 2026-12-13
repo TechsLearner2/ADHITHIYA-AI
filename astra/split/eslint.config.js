@@ -1,6 +1,8 @@
 module.exports=[{
- files:['**/*.js'],   /* was ['*.js']: relative to the CWD, so running the gate from the
-                      repo root matched no file and silently linted nothing */
+ /* '*.js' is matched relative to the working directory, so running the gate
+    from the repo root matched no file and ESLint exited 0 having linted
+    nothing. Every "lint clean" in this project rested on that. */
+ files:['**/*.js'],
  languageOptions:{
   ecmaVersion:2022,
   sourceType:'script',
@@ -27,7 +29,7 @@ module.exports=[{
    ResizeObserver:'readonly',MutationObserver:'readonly',IntersectionObserver:'readonly',
    Event:'readonly',CustomEvent:'readonly',KeyboardEvent:'readonly',PointerEvent:'readonly',
    ImageData:'readonly',OffscreenCanvas:'readonly',createImageBitmap:'readonly',
-   AudioContext:'readonly',AUD:'readonly',TextDecoder:'readonly',
+   TextDecoder:'readonly',AUD:'readonly',
    queueMicrotask:'readonly',requestIdleCallback:'readonly',cancelIdleCallback:'readonly'
   }
  },
