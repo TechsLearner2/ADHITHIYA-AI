@@ -112,7 +112,7 @@ canvas.mc{position:static;inset:auto;display:block}
 #toast{position:absolute;top:24%;left:50%;transform:translate(-50%,-8px);font-size:clamp(20px,4vw,38px);font-weight:1000;letter-spacing:.12em;color:#ffe1a0;text-shadow:0 0 25px #ff9e44;opacity:0;transition:.2s;text-align:center;white-space:nowrap}
 #toast.show{opacity:1;transform:translate(-50%,0)}
 #divineNotice{position:absolute;top:35%;left:50%;transform:translateX(-50%);text-align:center;font-size:11px;letter-spacing:.15em;color:#fff0c7;text-shadow:0 0 15px #ffda8b;display:none}
-.overlay{z-index:10;position:fixed;inset:0;display:none;place-items:center;padding:16px;background:radial-gradient(ellipse at center,#30213bdb,#090710f5 75%)}
+.overlay{z-index:40;position:fixed;inset:0;display:none;place-items:center;padding:16px;background:radial-gradient(ellipse at center,#30213bdb,#090710f5 75%)}
 /* every overlay starts closed. #end and #records were catching clicks at boot
    because `#end{display:flex}` beat `.overlay{display:grid}` and nothing hid
    them until a run ended -- which is why the game opened on RISE AGAIN. */
@@ -2562,16 +2562,28 @@ function damageAsura(e,dmg){if(!e||!asuras.includes(e))return;if(hero.crit&&Math
    mechanical: every release charges the held astra. Left unanswered it turns
    in the warrior's hand. Holding R withdraws it, and mastery is the reward.
    ===================================================================== */
-let upa=0,upaT=0,upaBroken=false,upaSeen=false;
+let upa=0,upaT=0,upaBroken=false,upaSeen=false,upaHot=false;
 const UPA_MAX=100;
 function upasamharaTick(dt){
  // the Brahmastra's own lore forbids casual use: it charges faster
  const a=astras[astraIndex];
  const g=a||{};
  const heat=g.kind==='cosmic'?1.8:g.kind==='narayana'?1.35:1;
+ /* THE RECOVERY TIMER MUST RUN FIRST.
+    This function used to open with `if(upaBroken)return;` and then count
+    `upaT` down further below. That made the release unreachable: once the astra
+    turned, the early return fired on every frame, so the timer that clears
+    upaBroken never ticked. Casting stopped for good after about seven seconds
+    of holding fire -- the reported "fires for a while then stops" -- with no
+    way back short of reloading. Recovery is now handled before anything else,
+    and it never depends on the state it is recovering from. */
+ if(upaT>0){
+  upaT-=dt;
+  if(upaT<=0&&upaBroken){upaBroken=false;upa=0;toast('THE ASTRA IS YOURS AGAIN');ring(hero.x,hero.y,'#9fe6ff',90)}
+ }
  if(upaBroken)return;
  // charging only happens while you are actually releasing astra
- if(hero.fire>0.02||hero.mv) upa=Math.min(UPA_MAX,upa+dt*(hero.fire>0.02?16:9)*heat);
+ if(hero.fire>0.02||hero.mv) upa=Math.min(UPA_MAX,upa+dt*(hero.fire>0.02?5.5:3.5)*heat);
  // holding R withdraws: it costs you time, and it buys back the charge
  if(keys.KeyR){
   upa=Math.max(0,upa-dt*46);
@@ -2580,19 +2592,19 @@ function upasamharaTick(dt){
   // withdrawing is a deliberate act: it slows you, so it must be chosen
   hero.speedMul=(hero.speedMul||1);
  }
+ if(upa>=UPA_MAX*.78&&!upaHot&&!upaBroken){upaHot=true;
+  toast('THE ASTRA IS RUNNING HOT · LET GO OR HOLD R TO WITHDRAW IT');
+  texts.length<40&&texts.push({x:hero.x,y:hero.y-70,t:'RUNNING HOT',life:1.4,c:'#ffcf5a'});}
+ if(upa<UPA_MAX*.5)upaHot=false;
  if(upa>=UPA_MAX&&!upaBroken){
   upaBroken=true;
   // the astra turns over: it cannot be recalled, and it hurts
   hero.hp=Math.max(1,hero.hp-18);
   texts.length<40&&texts.push({x:hero.x,y:hero.y-60,t:'ASTRA TURNED',life:1.6,c:'#ff7182'});
-  toast('UPASAMHARA MISSED · THE ASTRA TURNS IN YOUR HAND');
+  toast('UPASAMHARA · THE ASTRA TURNS FOR 3s · hold R to withdraw it safely');
   ring(hero.x,hero.y,'#ff7182',300);shake=16;
   sound(90,.7,'sawtooth',.06);
-  upaT=6.5;                         // it must be withdrawn before it can be released again
- }
- if(upaT>0){
-  upaT-=dt;
-  if(upaT<=0){upaBroken=false;upa=0;toast('THE ASTRA IS YOURS AGAIN')}
+  upaT=3;                           // it must be withdrawn before it can be released again
  }
 }
 
@@ -2738,7 +2750,14 @@ const BO=[
  ['sage','VIDYA · QUICK LEARNER','Mastery from kills +30%','r',3,()=>1,()=>hero.xpMul=(hero.xpMul||1)+.3],
  ['surya','SURYA · SOLAR BLESSING','Every astra +2 damage, +15% cast speed, +25 vitality','e',2,()=>hero.level>=4,()=>{astras.forEach(a=>a.damage+=2);hero.rate*=1.15;hero.maxHp+=25;hero.hp=Math.min(hero.maxHp,hero.hp+25)}],
  ['wrath','DHARMA\'S WRATH','+1 projectile, +15% crit chance, +1 damage per astra','e',1,()=>hero.level>=6,()=>{hero.multi=(hero.multi||0)+1;hero.crit=(hero.crit||0)+.15;astras.forEach(a=>a.damage+=1)}]];
-function levelUp(){if($('upgrade').style.display==='grid'){pendingUp++;return}paused=true;hero.level++;xpNeed=Math.ceil(xpNeed*1.3);
+function levelUp(){
+ if($('upgrade').style.display==='grid'){pendingUp++;return}
+ /* The story card is z-index 30 and fully opaque; the upgrade panel used to be
+    z-index 10, so when both were open the panel sat invisibly UNDERNEATH the
+    story -- the field was paused, the cards could not be clicked, and nothing
+    on screen explained it. Card first, then the boon. */
+ if(storyOn){pendingUp++;setTimeout(levelUp,700);return}
+ paused=true;hero.level++;xpNeed=Math.ceil(xpNeed*1.3);
  const W={c:10,r:5,e:3},cur=['agni','varuna','wind','vajra','brahma','naga','nara'][astraIndex];
  let pool=BO.filter(b=>(BN[b[0]]||0)<b[4]&&b[5]()).map(b=>({b,w:W[b[3]]*(b[0]===cur?3:1)*(lastOffer.includes(b[0])?.25:1)})),picks=[];
  while(picks.length<3&&pool.length){let tot=pool.reduce((a,p)=>a+p.w,0),r=Math.random()*tot,k=0;for(;k<pool.length-1;k++){r-=pool[k].w;if(r<=0)break}picks.push(pool[k].b);pool.splice(k,1)}
@@ -4063,11 +4082,19 @@ stick('leftPad',(x,y)=>move={x,y});stick('rightPad',(x,y)=>{aim={x,y};if(Math.hy
    to resume and no idea why the world stopped. Surface it. */
 function pauseHud(){
  const b=document.getElementById('pausedTag');if(!b)return;
- const stuck=paused&&active&&!storyOn&&!coachOn&&!ritual&&
-   (document.getElementById('pauseOv').style.display!=='grid')&&
-   (document.getElementById('upgrade').style.display!=='grid')&&
-   (document.getElementById('codex').style.display!=='grid');
- b.style.display=stuck?'block':'none';
+ /* Anyone who gets stuck should be able to see WHICH overlay is holding the
+    game, so a pause can never again be a mystery. Before this the label only
+    appeared for a pause with NO overlay, which is the one case that never
+    actually happens -- so a real stuck pause showed nothing at all. */
+ let why=null;
+ if(active&&paused&&!ritual){
+   why=storyOn?'THE STORY IS OPEN · CLICK THE CARD':coachOn?'THE TOUR IS OPEN · FINISH OR SKIP IT':
+     howOpen?'HOW TO PLAY IS OPEN · CLOSE IT':
+     $('upgrade').style.display==='grid'?'CHOOSE AN UPGRADE · PRESS 1, 2 OR 3':
+     $('pauseOv').style.display==='grid'?'PAUSED · PRESS P OR ESC':null;
+ }
+ if(why){if(b.textContent!==why)b.textContent=why;b.style.display='block'}
+ else b.style.display='none';
 }
 function togglePause(){
  /* Used to refuse whenever a story card, the coach tour or the how-to panel

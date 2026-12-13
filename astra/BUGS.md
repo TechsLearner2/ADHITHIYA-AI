@@ -906,3 +906,35 @@ undeclared assignment and fails the build if ESLint accepts it.
 **Not verified:** two-machine internet play. This sandbox cannot reach
 `0.peerjs.com`, so the link, the marker and the pointer are verified against a
 simulated packet stream, not a real peer.
+
+## v10.5b · "fires for a while, then stops"
+
+**#102 — the astra could never be taken back.** `upasamharaTick` began with
+`if(upaBroken)return;` and then counted the recovery timer `upaT` down **further
+below that return**. So once the heat meter filled and the astra turned, the
+early return fired on every frame and the timer that clears `upaBroken` never
+ticked. Casting stopped for good. Measured on the old build: 26 casts, then
+nothing from t=7s to the end of the run, `upaT` frozen at 6.5, `upaBroken` stuck
+true. No input could recover it short of a reload. That is the report exactly.
+
+Recovery now runs **before** the broken check, so it can never depend on the
+state it is recovering from. Verified: casts resume at 23s and keep climbing.
+
+**#103 — the mechanic triggered far too easily.** Even with recovery working,
+the old charge rate (16/s while firing) turned the astra after ~6 s, so the
+player spent half the match locked out -- still "it stops" from the inside. Now
+5.5/s, recovery 3 s instead of 6.5 s, a "RUNNING HOT" warning at 78% with a
+spoken hint (let go, or hold R to withdraw safely), and the turn message says
+how long it lasts. Verified: 19 s of continuous fire, one 3 s warning, resume.
+
+**#104 — the level-up panel could open invisibly.** `#upgrade` was z-index 10;
+the story card is z-index 30 and fully opaque. When both were open the upgrade
+panel was underneath the story card: the field was paused, the cards could not
+be clicked, and nothing on screen explained why. `.overlay` is now z-index 40,
+and `levelUp()` defers while a story card is up instead of stacking under it.
+
+**#105 — a stuck pause now says what is holding it.** `pauseHud` only ever
+showed its label for a pause with **no** overlay open -- the one case that never
+actually happens -- so a real stuck pause showed nothing at all. It now names
+the owner: THE STORY IS OPEN · CLICK THE CARD / THE TOUR IS OPEN · FINISH OR
+SKIP IT / CHOOSE AN UPGRADE · PRESS 1, 2 OR 3 / PAUSED · PRESS P OR ESC.
