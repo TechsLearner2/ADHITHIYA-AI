@@ -818,3 +818,27 @@ code field and `PLAY ▸`, a short code is rejected with plain words, and the
 fire sheet paints.
 **Not verified:** two-machine internet play end to end — this sandbox cannot
 reach the PeerJS broker.
+
+## v10.4h · the gate could not fail
+
+Not a game bug: a **verification** bug, which is worse, because every "lint is
+clean" claim in this log was resting on it.
+
+`lint.sh` runs `cp /tmp/astra-main.js astra/.lint-main.js`, then
+`npx eslint@9 --no-config-lookup --config astra/eslint.config.js astra/.lint-main.js`.
+The config is hand-written CommonJS and declares `files:['*.js']`. ESLint matches
+that pattern **relative to the working directory**, so invoked from the repo root
+it matched no file, warned nothing, and exited 0. Proof: appending
+`zzUndeclared = 1;` to the extracted script still exited 0. Run from inside
+`astra/` the same file reported 3 real `no-undef` errors immediately.
+
+So the strict-mode gate has been decorative. The `DRAW` / `CH_STATIC` /
+`fireArt` shadowing bugs each got through a gate that said OK because the gate
+looked at nothing.
+
+**Repaired in the split repo** (`astra/split/`): `files:['**/*.js']`, and the
+script now runs a negative control — it appends an undeclared assignment and
+**fails the build if ESLint accepts it**. A gate that cannot fail is worse than
+no gate.
+
+Still to port back here: the same two changes.
