@@ -1,54 +1,73 @@
-# Creating the new repository
+# Creating this repo on GitHub
 
-The folder `astra/split/` is a complete, independent copy of the game: a flat
-layout, its own README, its own gate. Nothing outside it is referenced. Move it
-to a new repo of its own with:
+The bundle is ready and committed. **It could not be pushed by the agent** — the
+session token can read and push to existing repos but is not allowed to create
+new ones:
 
-```sh
-# from the current repo root
-mkdir -p /tmp/astra-new && cp -r astra/split/. /tmp/astra-new/
-cd /tmp/astra-new && git init && git add -A
-git commit -m "ASTRA: The Asura War — standalone"
-```
+    GraphQL: Resource not accessible by integration (createRepository)
 
-Then create the empty remote and push (replace `ASTRA-The-Asura-War` with the
-name you want):
+So the last step is yours, and it is one command. Pick whichever suits you.
+
+## Option A — you run two commands (fastest)
 
 ```sh
-gh repo create TechsLearner2/ASTRA-The-Asura-War --public --source=. --push
+# 1. copy the bundle out of the monorepo
+mkdir -p ~/astra-new && cp -r astra/split/. ~/astra-new/ && cd ~/astra-new
+rm -f SPLIT-HANDOFF.md
+
+# 2. create the empty repo and push this commit
+git init -q && git add -A && git commit -m "ASTRA: The Asura War"
+gh repo create TechsLearner2/ASTRA-The-Asura-War --public --source=. --remote=origin --push
 ```
 
-Turn on Pages for the new repo, pointing at the root of `main`:
+## Option B — create it in the browser, then push
+
+1. <https://github.com/new> → name `ASTRA-The-Asura-War` → **Public** → do **not**
+   add a README (this folder already has one).
+2. Then from `~/astra-new`:
+
+```sh
+git init -q && git add -A && git commit -m "ASTRA: The Asura War"
+git remote add origin https://github.com/TechsLearner2/ASTRA-The-Asura-War.git
+git push -u origin main
+```
+
+## Then turn Pages on
 
 ```sh
 gh api -X POST repos/TechsLearner2/ASTRA-The-Asura-War/pages \
   -f 'source[branch]=main' -f 'source[path]=/'
 ```
 
-The game then lives at
-`https://techslearner2.github.io/ASTRA-The-Asura-War/` — note the URL is now
-the bare folder, with `index.html` served by default, so links can drop the
-filename.
+The game will be live at:
 
-## What moved
+    https://techslearner2.github.io/ASTRA-The-Asura-War/
+
+Note the URL is now the bare folder — `index.html` is served by default, so
+links can drop the filename. The file that lives there is the very same
+`index.html` that is currently at `astra/ASTRA_The_Asura_War_v7.html`.
+
+## What is in the bundle
 
 | file | note |
 |---|---|
-| `index.html` | the game, renamed from `ASTRA_The_Asura_War_v7.html` |
-| `astra-audio.js` | unchanged |
-| `peerjs.min.js` | unchanged, still lazy-loaded only for online play |
-| `lint.sh`, `eslint.config.js` | **fixed**: the config's `files` pattern was relative to the CWD and matched nothing, so the gate had been silently passing. It now uses `**/*.js` and runs a negative control that proves it can fail. |
+| `index.html` | the game, 457 KB, self-contained apart from the two scripts below |
+| `astra-audio.js` | audio, loaded lazily |
+| `peerjs.min.js` | PeerJS 1.5.5, lazily loaded only when an internet match starts |
+| `lint.sh` + `eslint.config.js` | the strict-mode gate, with a negative control |
 | `BUGS.md` | full defect log |
-| `SETUP-ACCOUNT.md` | account setup notes |
-| `README.md` | new, describes the standalone project |
+| `SETUP-ACCOUNT.md` | account notes |
+| `README.md` | project readme |
 
-## Not moved
+Verified in this folder: `./lint.sh` prints `strict-mode gate: OK (and proven
+able to fail)`.
 
-The old numbered snapshots (`v7.1` … `v10.3`), `astra/art/`, and the Python
-`Adhithiya AI-main/` project stay in `ADHITHIYA-AI`.
+## Two things to know before you push
 
-## Before you push, one decision
+**The account sign-in is inert.** `CLIENT_ID` in the game is an empty string, so
+"progress on your account" does not work in either repo today. Turning it on
+means registering an OAuth client for the new origin.
 
-The account code calls a Google Drive endpoint through a Google OAuth client id
-that is currently empty, so sign-in is inert. That is fine for a fresh repo but
-it means "progress on your account" is still not actually working anywhere.
+**Online play is unverified across two machines.** The code is there and the
+match now starts when the link opens, but the sandbox cannot reach the PeerJS
+broker, so it has only been exercised against simulated packets.
