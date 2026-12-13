@@ -818,3 +818,123 @@ code field and `PLAY ▸`, a short code is rejected with plain words, and the
 fire sheet paints.
 **Not verified:** two-machine internet play end to end — this sandbox cannot
 reach the PeerJS broker.
+
+## v10.4h · the gate could not fail
+
+Not a game bug: a **verification** bug, which is worse, because every "lint is
+clean" claim in this log was resting on it.
+
+`lint.sh` runs `cp /tmp/astra-main.js astra/.lint-main.js`, then
+`npx eslint@9 --no-config-lookup --config astra/eslint.config.js astra/.lint-main.js`.
+The config is hand-written CommonJS and declares `files:['*.js']`. ESLint matches
+that pattern **relative to the working directory**, so invoked from the repo root
+it matched no file, warned nothing, and exited 0. Proof: appending
+`zzUndeclared = 1;` to the extracted script still exited 0. Run from inside
+`astra/` the same file reported 3 real `no-undef` errors immediately.
+
+So the strict-mode gate has been decorative. The `DRAW` / `CH_STATIC` /
+`fireArt` shadowing bugs each got through a gate that said OK because the gate
+looked at nothing.
+
+**Repaired in the split repo** (`astra/split/`): `files:['**/*.js']`, and the
+script now runs a negative control — it appends an undeclared assignment and
+**fails the build if ESLint accepts it**. A gate that cannot fail is worse than
+no gate.
+
+Still to port back here: the same two changes.
+
+## v10.5 · the coach tour ate the clicks
+
+**#98 — "the hero doesn't cast anything with click and space."** Reproduced
+deterministically: a real pointer-down on the canvas plus a real Space keydown
+produced **zero shots**. Cause: 400 ms after START the guided tour calls
+`startCoach()`, which sets `paused = true` and nothing else. `fire()` returns
+immediately when paused, so every cast was discarded. The tour renders as a
+small tooltip with a spotlight hole and **no dimming**, so the battlefield looks
+completely live while it silently eats input. The player has no way to know.
+
+Fixed in four places, because any one of them alone would have left a trap:
+1. `fire()` clears a stale pause (one that has no visible overlay owning it)
+   instead of dropping the cast.
+2. `togglePause()` can always *release* a pause now, even with the tour open, and
+   always removes the pause panel when it does. It used to refuse whenever a
+   story card, tour or how-to panel was open, and none of those three reliably
+   cleared the pause -- so the field could be frozen with no overlay and no exit.
+3. The tour itself is dimmed (`background:rgba(8,5,14,.55)`) so it reads as
+   modal, and clicking the dim ends it.
+4. The tour's own click handler no longer leaks through to a dead battlefield.
+
+Verified: raw start + immediate cast = 0 shots (reproduces the report);
+after dismissing the tour = 2 shots; pause toggled twice then cast = 2 shots.
+
+**#99 — "I can't see the other player."** Two separate faults.
+**(a) Off-screen.** The camera is locked to player one. The partner spawns 90 px
+away and then walks, and once they are 400+ px away there is nothing on screen
+at all -- measured, they end up 448 px from the hero and invisible. Added an
+edge pointer with a bearing arrow and the distance in metres.
+**(b) Unmarked.** Nothing distinguished the partner from an Asura. They now
+carry a permanent `FRIEND` marker and a health bar, and a `beacon` flash for the
+first 2.5 s after the link opens.
+Also repaired: `mpDrawPeers` had been broken by an earlier edit that pushed the
+name-tag and health-bar block *outside* the draw loop, so it referenced a stale
+`p` and players were drawn without either.
+
+**#100 — the village art was a diagram.** Rebuilt `drawBuilding` from scratch:
+- Walls are projected parallelograms, and openings are addressed in **wall
+  coordinates** (u along the wall, v up it), so a window sits on the wall at
+  every camera angle instead of sliding off it.
+- Painter's order by **screen Y**, both for the four walls and for the roof
+  planes. The previous metric was distance from the footprint centre, which
+  mis-sorted faces whenever the camera orbit passed certain angles -- that is
+  what draped the veranda across the roof and showed a blank cream panel where a
+  wall should be.
+- One hip roof for every type (four planes to a ridge) with course lines, then
+  a per-type ornament **at the ridge**: a chhatri dome, a three-tier shikhara
+  tower, or a finial. Full-footprint ornaments covered walls and windows.
+- Veranda slab and posts, a doorway with a carved frame, lighting, corner
+  pilasters, a plinth course, and a lamp that spills warm light.
+- Buildings are depth-sorted before drawing so adjacent roofs stop clipping.
+- Two wall colours were near-white and blew out at dusk; toned down.
+
+**#101 — the lint gate was blind.** `eslint.config.js` declares
+`files:['*.js']`, which ESLint matches **relative to the working directory**. Run
+from the repo root it matched no file and exited 0 having linted nothing --
+proven by appending `zzUndeclared = 1;` and still getting exit 0. Changed to
+`'**/*.js'`, and `lint.sh` now runs a **negative control**: it appends an
+undeclared assignment and fails the build if ESLint accepts it.
+
+**Not verified:** two-machine internet play. This sandbox cannot reach
+`0.peerjs.com`, so the link, the marker and the pointer are verified against a
+simulated packet stream, not a real peer.
+
+## v10.5b · "fires for a while, then stops"
+
+**#102 — the astra could never be taken back.** `upasamharaTick` began with
+`if(upaBroken)return;` and then counted the recovery timer `upaT` down **further
+below that return**. So once the heat meter filled and the astra turned, the
+early return fired on every frame and the timer that clears `upaBroken` never
+ticked. Casting stopped for good. Measured on the old build: 26 casts, then
+nothing from t=7s to the end of the run, `upaT` frozen at 6.5, `upaBroken` stuck
+true. No input could recover it short of a reload. That is the report exactly.
+
+Recovery now runs **before** the broken check, so it can never depend on the
+state it is recovering from. Verified: casts resume at 23s and keep climbing.
+
+**#103 — the mechanic triggered far too easily.** Even with recovery working,
+the old charge rate (16/s while firing) turned the astra after ~6 s, so the
+player spent half the match locked out -- still "it stops" from the inside. Now
+5.5/s, recovery 3 s instead of 6.5 s, a "RUNNING HOT" warning at 78% with a
+spoken hint (let go, or hold R to withdraw safely), and the turn message says
+how long it lasts. Verified: 19 s of continuous fire, one 3 s warning, resume.
+
+**#104 — the level-up panel could open invisibly.** `#upgrade` was z-index 10;
+the story card is z-index 30 and fully opaque. When both were open the upgrade
+panel was underneath the story card: the field was paused, the cards could not
+be clicked, and nothing on screen explained why. `.overlay` is now z-index 40,
+and `levelUp()` defers while a story card is up instead of stacking under it.
+
+**#105 — a stuck pause now says what is holding it.** `pauseHud` only ever
+showed its label for a pause with **no** overlay open -- the one case that never
+actually happens -- so a real stuck pause showed nothing at all. It now names
+the owner: THE STORY IS OPEN · CLICK THE CARD / THE TOUR IS OPEN · FINISH OR
+SKIP IT / CHOOSE AN UPGRADE · PRESS 1, 2 OR 3 / PAUSED · PRESS P OR ESC.

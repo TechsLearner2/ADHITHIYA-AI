@@ -55,6 +55,11 @@ fails the build:
 
 ## Status
 
-Single-player and the art pass are in good shape. Online play is implemented but
-has not been verified across two real machines. Three bosses (ATIKAYA,
-SURPANAKHA, AHIRAVANA) still use the generic boss sprite.
+Single-player is playable start to finish. The village architecture is drawn as
+projected volumes rather than flat plates. Online play is implemented but has
+**not** been verified across two real machines -- the development sandbox cannot
+reach the PeerJS broker. Three bosses (ATIKAYA, SURPANAKHA, AHIRAVANA) still use
+the generic boss sprite, and the gods' art has not had a pass.
+
+`BUGS.md` records what each defect actually was, including the ones that were
+silently passing tests that could not fail.
