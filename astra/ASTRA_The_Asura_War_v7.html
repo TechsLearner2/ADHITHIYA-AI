@@ -725,9 +725,12 @@ body.fxoff #fxGrade{display:none}
 </div>
 <div id="mpOv" class="overlay" style="display:none;z-index:50">
  <div class="panel" style="max-width:640px">
-  <div class="kicker">TWO GUARDIANS · ONE BATTLEFIELD</div>
-  <h1 style="font-size:clamp(30px,5vw,48px)">PLAY WITH A <span>FRIEND</span></h1>
-  <div class="sub" style="margin-bottom:14px">Co-op runs the same waves with two heroes. Enemies split their attention between you.</div>
+  <div class="kicker">TWO GUARDIANS · TWO BATTLEFIELDS</div>
+  <h1 style="font-size:clamp(30px,5vw,48px)">RACE A <span>FRIEND</span></h1>
+  <div class="sub" style="margin-bottom:14px">
+   You each fight your own town against your own Asuras. The link carries only your score,
+   so you are never waiting on each other — highest score when the dust settles wins.
+  </div>
 
   <div style="border:1px solid #ffffff22;border-radius:12px;padding:12px">
    <b style="color:#9ce6ff">OVER THE INTERNET</b>
@@ -769,6 +772,10 @@ body.fxoff #fxGrade{display:none}
    <div class="mfeat"><b id="endWave">1</b> WAVES</div>
    <div class="mfeat"><b id="endKills">0</b> SLAIN</div>
    <div class="mfeat"><b id="endTime">00:00</b> TIME</div>
+  </div>
+  <div id="raceBox" style="display:none;margin-top:14px;padding:12px 14px;border:1px solid #8fd8ff55;border-radius:12px;background:#8fd8ff0f">
+   <div class="menu-kicker" style="color:#8fd8ff">RACE AGAINST YOUR FRIEND</div>
+   <div id="raceBody" style="font-size:12px;line-height:1.7;color:#d8ecff;margin-top:6px"></div>
   </div>
   <div class="btn-row" style="margin-top:16px">
    <button class="mbtn" id="again">RISE AGAIN</button>
@@ -1683,6 +1690,16 @@ function drawProps(){
    simulation and ships snapshots; the guest renders puppets and sends its
    own hits back. The map is seeded so both sides generate the same town.
    ===================================================================== */
+/* ===== RACE MODE =====
+   Separate scenes, not a shared battlefield. Each player runs their own solo
+   world, with their own seed and their own enemies, and the link carries only
+   SCORE. Whoever is ahead is shown live in the HUD; when both have finished,
+   the winner is named on the end screen.
+   This is deliberately much simpler than the shared mode it replaces: no enemy
+   snapshots, no damage authority, no rubber-banding, because there is nothing
+   shared to keep in step. */
+const RACE={me:null,them:null,themDone:false,myDone:false,sentAt:0,
+  reset(){this.me=null;this.them=null;this.themDone=false;this.myDone=false;this.sentAt=0}};
 let mp={on:false,mode:null,role:null,p2:null,peer:null,hpBarT:0,
  /* co-op camera: self (default) / both / party, plus the eased zoom it drives */
  view:'self',zoom:1,zoomWant:1,pendingStart:false};
@@ -1799,7 +1816,7 @@ function mpHurt(p,dmg){
 
 /* ---------------- drawing the second player ---------------- */
 function mpDrawPeers(){
- if(!mp.on)return;
+ if(!mp.on||mp.race)return;      /* a race has no partner on your field */
  /* player two, when they exist: couch, or the partner's avatar online */
  const list=[];
  if(mp.p2)list.push(mp.p2);
@@ -1862,6 +1879,54 @@ function mpDrawPeers(){
 
 /* ---------------- ONLINE: WebRTC, manual signalling ---------------- */
 const ICE={iceServers:[{urls:'stun:stun.l.google.com:19302'},{urls:'stun:stun1.l.google.com:19302'}]};
+/* a compact live scoreline, drawn straight onto the canvas because the race is
+   the one thing you need to know at a glance while fighting */
+function drawRaceHud(){
+ if(!mp.race||!mp.on)return;
+ const me=RACE.me||{score:score|0,wave:wave|0,kills:kills|0};
+ const them=RACE.them;
+ c.save();c.setTransform(D,0,0,D,0,0);
+ const pw=258, ph=56, px=18, py=H-92;
+ c.fillStyle='rgba(6,12,20,.66)';
+ c.beginPath();
+ if(c.roundRect)c.roundRect(px,py,pw,ph,10);else c.rect(px,py,pw,ph);
+ c.fill();
+ c.strokeStyle='rgba(143,216,255,.45)';c.lineWidth=1;c.stroke();
+ c.textAlign='left';
+ c.fillStyle='#8fd8ff';c.font='bold 9px system-ui';
+ c.fillText('RACE · SEPARATE BATTLEFIELDS',px+12,py+15);
+ /* one line per player, one column each: no overlapping text */
+ c.font='bold 14px system-ui';
+ c.fillStyle='#ffffff';c.fillText('YOU '+me.score,px+12,py+34);
+ c.fillStyle='#ffd0a8';c.textAlign='right';
+ c.fillText(them?'FRIEND '+them.score:'FRIEND —',px+pw-12,py+34);
+ c.textAlign='left';
+ c.font='bold 9px system-ui';
+ let line,ahead;
+ if(them){
+   ahead=them.score-me.score;
+   line=ahead===0?'LEVEL · WAVE '+Math.max(me.wave,them.wave)
+     :ahead<0?'AHEAD BY '+(-ahead)+' · wave '+me.wave
+     :'BEHIND BY '+ahead+' · wave '+me.wave;
+   c.fillStyle=ahead>0?'#ff9a8a':ahead<0?'#8affc0':'#c9d6e6';
+ }else{line='WAITING FOR THEIR SCORE…';c.fillStyle='#8fa2bb'}
+ c.fillText(line,px+12,py+49);
+ c.restore();
+}
+function showRaceResult(){
+ const box=$('raceBox'), body=$('raceBody');
+ if(!box||!body)return;
+ const me=RACE.me||{score:score|0,wave:wave|0,kills:kills|0};
+ const them=RACE.them||{score:0,wave:0,kills:0};
+ const win=me.score>them.score, tie=me.score===them.score;
+ body.innerHTML=
+   '<div style="font-size:16px;font-weight:800;color:'+(win?'#8affc0':tie?'#ffe9a8':'#ff9a8a')+';letter-spacing:.06em">'+
+   (win?'YOU WIN THE RACE':tie?'A DEAD HEAT':'YOUR FRIEND WINS')+'</div>'+
+   '<div style="margin-top:6px">YOU &nbsp;<b>'+me.score+'</b> &nbsp;·&nbsp; wave '+me.wave+' &nbsp;·&nbsp; '+me.kills+' slain</div>'+
+   '<div>FRIEND &nbsp;<b>'+them.score+'</b> &nbsp;·&nbsp; wave '+them.wave+' &nbsp;·&nbsp; '+them.kills+' slain</div>'+
+   '<div style="margin-top:6px;color:#8fa2bb;font-size:11px">You fought in different worlds. The link only carried the score.</div>';
+ box.style.display='block';
+}
 function mpShowCam(){
  const b=document.getElementById('camBtn');if(!b)return;
  const on=mp.on&&mp.mode==='online'&&active;
@@ -1903,8 +1968,8 @@ function bindChannel(ch){
  dc=ch;dc.binaryType='arraybuffer';
  dc.onopen=()=>{
    netSay('CHANNEL OPEN · syncing world');
-   if(mp.role==='host'){netSend({k:'seed',s:mapSeed||1});netSend({k:'hi'})}
-   else {netSend({k:'hi'})}
+   /* race: nothing to synchronise but the scoreline */
+   netSend({k:'hi'})
  };
  dc.onmessage=e=>{try{netRecv(JSON.parse(e.data))}catch(err){}};
 }
@@ -2034,56 +2099,39 @@ function wireDataChannel(conn){
   netSay('LINKED · '+mp.role.toUpperCase());
   toast('FRIEND JOINED THE FIELD');sound(720,.3,'triangle',.06);
   mp.peer=mp.peer||{};
-  /* Both sides must build the SAME town before either starts a run. The host
-     used to send `mapSeed||1`, but mapSeed is 0 until seedMap() has run, so the
-     message carried 1 whatever town the host was actually standing in -- and
-     the host then rebuilt with 1 as well. That is why building collisions,
-     enemy spawns and the temple position could disagree between the two
-     screens. The host now picks a real seed at link time and uses it for its
-     own reset, so both sides build from the same number by construction. */
-  if(mp.role==='host'){
-   if(!mapSeed)mapSeed=(Math.random()*1e9)>>>0;
-   netSend({k:'seed',s:mapSeed})
-  }
+  /* RACE: no shared world. Each player gets their own town and their own
+     enemies. The link carries score, not state, so there is nothing to agree on
+     except who is ahead. */
+  RACE.reset();
+  mp.race=true;
+  mp.view='self';
   netSend({k:'hi'});
-  /* the guest's avatar is created by the host's own 'hi' handler above */
-  if(mp.role==='guest'&&!mp.peer.actor){mp.peer.actor=newPlayer(hero.x-90,hero.y,P2COL);mp.peer.actor.beacon=2.5}
-  /* the player reported that it "connects then nothing happens". It really did
-     connect and then sit on the multiplayer panel, because nothing started the
-     match. Start one, from whichever screen they are on. */
+  toast('RACE · YOUR OWN BATTLEFIELD · AHEAD WINS');
   if(!active){
    try{$('mpOv').style.display='none'}catch(e){}
-   tutPending=false;
-   /* a guest waits for the seed: starting first would generate its own town
-      and then rebuild under the player a moment later */
-   if(mp.role==='guest'&&!mapSeed){mp.pendingStart=true;netSay('SYNCING THE FIELD…');return}
-   start();
+   tutPending=false;start();
    if(coachOn){coachOn=false;const c=$('coach');if(c)c.style.display='none'}
-   paused=false;
-   const pv=$('pauseOv');if(pv)pv.style.display='none';
-   setTimeout(function(){toast('CO-OP ONLINE · YOUR FRIEND IS IN THE FIELD')},400);
+   paused=false;const pv=$('pauseOv');if(pv)pv.style.display='none';
   }else{
    try{$('mpOv').style.display='none'}catch(e){}
-   /* The host was ALREADY in a run, so its live town was built before any seed
-      existed and the guest can never match it. Two players in two different
-      towns is not co-op, it is two games. Joining now rebuilds both sides into
-      one shared town from one seed -- predictable, and said out loud. */
-   if(mp.role==='host'){
-     mapSeed=(Math.random()*1e9)>>>0;
-     netSend({k:'seed',s:mapSeed});
-     try{reset();paused=false;const pv=$('pauseOv');if(pv)pv.style.display='none'}catch(e){}
-     toast('FIELD RESET · YOU AND YOUR FRIEND SHARE ONE TOWN');
-   }
+   /* already playing: start a fresh solo run, since a race has to be even */
+   mapSeed=(Math.random()*1e9)>>>0;
+   try{reset();paused=false;const pv=$('pauseOv');if(pv)pv.style.display='none'}catch(e){}
+   toast('NEW FIELD · RACE STARTED · YOU AND YOUR FRIEND HAVE DIFFERENT WORLDS');
   }
  });
  conn.on('close',function(){netSay('YOUR FRIEND LEFT');dc=null});
 }
 
-/* the shared town: whoever hosts picks a seed and passes it along */
+/* kept for the race handshake: a fresh random seed per player, never shared */
 function netRandSeed(){return (Math.random()*1e9)|0}
 
 function netRecv(m){
  if(!mp.peer)mp.peer={};
+ if(m.k==='hi'&&mp.race){             // race: a hello is all it is
+   netSay('RACE ON · SCORE IS THE ONLY THING SHARED');
+   return;
+ }
  if(m.k==='hi'){                       // guest announced itself
    /* Spawn the partner IN VIEW and mark them, so "where is my friend" has an
       answer from the first frame. Before this, the body was created at
@@ -2107,8 +2155,16 @@ function netRecv(m){
      toast('FIELD SYNCED · YOU ARE IN YOUR FRIEND\'S TOWN');
    }
  }
+ /* --- race packets: score, and nothing else --- */
+ if(m.k==='race'){
+   RACE.them={score:m.s|0,wave:m.w|0,kills:m.k|0,done:!!m.done};
+   RACE.themDone=!!m.done;
+   if(RACE.myDone&&RACE.themDone)showRaceResult();
+   return;
+ }
+ if(m.k==='raceStart'){RACE.reset();mp.race=true;return}
  if(m.k==='in'){ mp.peer.in=m; }
- if(m.k==='state'){ applySnapshot(m); }
+ if(m.k==='state'){ if(!mp.race)applySnapshot(m); }
  if(m.k==='over'){if(active){toast('THE LINK ENDS · YOUR FRIEND FELL');setTimeout(()=>finish(),60)}}
  if(m.k==='hit'){                      // guest reported damage on a shared enemy
    const e=asuras[m.i];if(e)damageAsura(e,m.d);
@@ -2170,6 +2226,12 @@ function applySnapshot(m){
 function netTick(dt){
  if(!mp.on||mp.mode!=='online'||!mp.peer)return;
  netT+=dt;snapT+=dt;
+ /* ---- RACE: the only shared state is the scoreline ---- */
+ if(mp.race){
+   RACE.me={score:score|0,wave:wave|0,kills:kills|0,done:!active};
+   if(netT>.2){netT=0;netSend({k:'race',s:score|0,w:wave|0,k:kills|0,done:!active?1:0})}
+   return;                          /* no snapshots, no enemy sync, no partners */
+ }
  if(mp.role==='host'){
    // self-healing: if no avatar exists yet, the packets are still telling us
    // where the guest is, so create it rather than dropping their input
@@ -2411,15 +2473,23 @@ function fxSpeedLines(power){
  c.restore();
 }
 
-function reset(){runBosses=0;runSlain=[];rushCd=0;combo=0;comboT=0;try{mode=localStorage.getItem('astraMode')||mode}catch(e){}applyMode();astras.forEach((a,i)=>{a.damage=BASE[i].d;a.rate=BASE[i].r});gods.forEach((g,i)=>g.duration=GD[i]);BN={};lastOffer=[];
+function reset(){
+ if(typeof RACE!=='undefined'&&RACE){RACE.myDone=false;RACE.me=null}
+ {const rb=$('raceBox');if(rb)rb.style.display='none'}
+ runBosses=0;runSlain=[];rushCd=0;combo=0;comboT=0;try{mode=localStorage.getItem('astraMode')||mode}catch(e){}applyMode();astras.forEach((a,i)=>{a.damage=BASE[i].d;a.rate=BASE[i].r});gods.forEach((g,i)=>g.duration=GD[i]);BN={};lastOffer=[];
  /* ONE SEED, CHOSEN BY THE HOST, BEFORE ANY TOWN EXISTS.
     The host used to build an unseeded town at start, then send the guest a seed
     (mapSeed||1, which was 1), and never reseed itself -- so the two screens
     built different temples, different buildings and different spawn points.
     Every collision and enemy position then disagreed. The host now picks its
     seed before it builds anything, and both sides build from that number. */
- if(mp.on&&mp.mode==='online'&&mp.role==='host'&&!mapSeed)mapSeed=(Math.random()*1e9)>>>0;
- if(mp.on&&mp.mode==='online'&&mapSeed)seedMap(mapSeed);else makeCity();
+ /* A race gives each player their OWN town, generated fresh: two players in the
+    same town would not be separate scenes. Shared mode is gone, so nothing here
+    needs to agree with the other machine any more. */
+ if(mp.race){
+   mapSeed=(Math.random()*1e9)>>>0;
+   seedMap(mapSeed);
+ }else makeCity();
  hero={x:map.temple.x,y:map.temple.y+70,r:15,hp:140,maxHp:140,speed:305,angle:-Math.PI/2,fire:0,dashCd:0,power:1,rate:1,range:650,level:1,shield:0,healAura:0};
  upa=0;upaT=0;upaBroken=false;upaSeen=false;upaHot=false;
  const hpLow=$('hpLow');if(hpLow)hpLow.style.opacity='0';
@@ -2852,7 +2922,10 @@ function levelUp(){
  $('upgrade').style.display='grid';sound(440,.3,'sine',.04)}
 let NETGHOST=false;
 function update(dt){
- NETGHOST=!!(mp.on&&mp.mode==='online'&&mp.role==='guest');
+ /* "ghost" meant: the host owns the enemies, so do not simulate them here.
+    In a RACE there is no host-owned world -- each player runs their own -- so
+    turning this on would leave the guest with an empty battlefield. */
+ NETGHOST=!!(mp.on&&mp.mode==='online'&&mp.role==='guest'&&!mp.race);
  if(!active||paused)return;if(ritual){tickRitual(dt);return}if(hitStopCd>0)hitStopCd-=dt;if(hitStop>0){hitStop-=dt;if(hitStop>0)dt*=.28}elapsed+=dt;gold=Math.max(0,gold-dt*1.6);
  // pratyastra: the warlord's astra rises three seconds in, then ticks
  if(boss){
@@ -3885,6 +3958,7 @@ function draw(){camUpdate();
  // depth shadow under hero
 {const _sc=zScale(hero.y);c.fillStyle='#00000030';c.beginPath();c.ellipse(hero.x,hero.y+20,14*_sc,5*_sc,0,0,TAU);c.fill()}
 mpDrawPeers();
+ if(typeof drawRaceHud==='function')drawRaceHud();   /* screen-space: must be painted in draw(), not update() */
 heroKit(hero.x,hero.y,elapsed);drawHeroFull(c,hero.x,hero.y,hero.angle,1.55*zScale(hero.y)*(1+Math.sin(elapsed*3)*.015),(SKINS[skinIdx]||SKINS[0]).body,(SKINS[skinIdx]||SKINS[0]).trim,hero.mv?elapsed*1.3:0,Math.min(1,Math.max(0,hero.fire-(astras[astraIndex].rate/hero.rate-.12))*8));karna(hero.x,hero.y,hero.angle);
  // held astral staff / bow
  c.save();c.translate(hero.x+(Math.cos(hero.angle)>=0?11:-11)*1.3,hero.y-24*zScale(hero.y));c.rotate(hero.angle);c.scale(1.05,1.05);c.strokeStyle='#e0b84a';c.lineWidth=3;c.beginPath();c.arc(10,3,18,-1,1);c.stroke();c.lineWidth=1;c.strokeStyle='#fff3d0';c.beginPath();c.moveTo(19.7,-12);c.lineTo(8,3);c.lineTo(19.7,18);c.stroke();c.strokeStyle=astras[astraIndex].color;c.lineWidth=4;c.shadowBlur=18;c.shadowColor=astras[astraIndex].color;c.beginPath();c.moveTo(8,3);c.lineTo(31,3);c.stroke();c.fillStyle=astras[astraIndex].color;c.beginPath();c.arc(32,3,5,0,TAU);c.fill();c.restore();
@@ -3909,7 +3983,16 @@ heroKit(hero.x,hero.y,elapsed);drawHeroFull(c,hero.x,hero.y,hero.angle,1.55*zSca
  // mini map
  let sm=W<=760||H<=500,mw=sm?96:116,mh=sm?68:82,ox=W-mw-(sm?9:14),oy=sm?(H>500?116:66):H-mh-14;c.fillStyle='#100b18dd';c.fillRect(ox,oy,mw,mh);c.strokeStyle='#f1c77b88';c.strokeRect(ox,oy,mw,mh);c.fillStyle='#ffe0a0';c.fillRect(ox+hero.x/map.w*mw-2,oy+hero.y/map.h*mh-2,4,4);c.fillStyle='#ff7785';for(const e of asuras)c.fillRect(ox+e.x/map.w*mw-1,oy+e.y/map.h*mh-1,2,2);if(boss){c.fillStyle='#fff';c.fillRect(ox+boss.x/map.w*mw-3,oy+boss.y/map.h*mh-3,6,6)}c.fillStyle='#7dffc8';for(const n of civilians)if(!n.rescued)c.fillRect(ox+n.x/map.w*mw-1.5,oy+n.y/map.h*mh-1.5,3,3);c.fillStyle=tHp<tMax*.4?'#ff5a4a':'#ffd98a';c.fillRect(ox+map.temple.x/map.w*mw-2.5,oy+map.temple.y/map.h*mh-2.5,5,5);
 }
-function finish(){active=false;if(mp.on&&mp.mode==='online')netSend({k:'over',by:mp.role});$('ultBtn').style.display='none';$('end').style.display='grid';$('endWave').textContent=wave;$('endKills').textContent=kills;$('endTime').textContent=clock(elapsed);let best=ACCT.data.best||0;if(score>best){best=score;ACCT.mutate(function(d){if(score>d.best)d.best=score})}
+function finish(){active=false;
+ if(mp.on&&mp.mode==='online'){
+   if(mp.race){
+     /* in a race, finishing is a result, not a disconnect: send the final score
+        and let the other side stay in their world */
+     RACE.myDone=true;RACE.me={score:score|0,wave:wave|0,kills:kills|0,done:true};
+     netSend({k:'race',s:score|0,w:wave|0,k:kills|0,done:1});
+     setTimeout(showRaceResult,120);
+   }else netSend({k:'over',by:mp.role});
+ }$('ultBtn').style.display='none';$('end').style.display='grid';$('endWave').textContent=wave;$('endKills').textContent=kills;$('endTime').textContent=clock(elapsed);let best=ACCT.data.best||0;if(score>best){best=score;ACCT.mutate(function(d){if(score>d.best)d.best=score})}
  runBestScore=Math.max(runBestScore,score);
  ACCT.mutate(function(d){d.highScores.push({w:wave,s:score,t:elapsed});d.highScores.sort((a,b)=>b.s-a.s);d.highScores=d.highScores.slice(0,10)});
  /* never let a finished run disappear without saying so: with no account this

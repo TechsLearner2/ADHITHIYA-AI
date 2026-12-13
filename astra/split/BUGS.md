@@ -1015,3 +1015,34 @@ pause menu.
 only refreshed during active gameplay, so a warning from the previous run
 could persist through the next reset and its opening story. Reset now hides
 the old warning immediately.
+
+## v10.6 · separate scenes — the race mode
+
+Asked whether the two players had separated scenes, the answer was "no, one
+shared world". The shared mode has now been replaced by a **race**, which is
+genuinely separate:
+
+**Each player gets their own town, their own seed and their own Asuras.** The
+link carries the **scoreline and nothing else** — no enemy snapshots, no boss
+state, no damage authority, no partner position. Verified across two real pages:
+host seed `369963118`, guest seed `842138905`, temples at `[1388,876]` and
+`[1299,1226]`, and each side spawning its own enemies (host 1, guest 2) instead
+of the guest showing an empty field.
+
+**#111 — the guest's battlefield was empty in a race.** `NETGHOST` suppresses
+local spawning for a guest because the host used to own the enemies. With no
+shared world, that left the guest with nothing to fight. It is now scoped to the
+shared mode only, which no longer exists, so each side simulates its own.
+
+**#112 — a phantom partner.** `hi` still created a `FRIEND` avatar on your own
+field, 90 px away, in a mode with no partner. It is now a no-op in a race.
+
+**#113 — the HUD was painted from `updateHud`.** That runs inside `update()`,
+and the canvas is cleared and redrawn in `draw()`, so the scoreline never
+appeared. Moved into `draw()` after the partner pass. The first version also had
+the two score columns overlapping ("YOU 1840" over "WAITING FOR A SCORE"), so
+the panel is now one column per player on one line, with the delta underneath.
+
+**What the race shows:** a live `YOU / FRIEND` score panel bottom-left with
+ahead/behind and both waves, and a result panel on the end screen once both
+sides have finished, naming the winner.
