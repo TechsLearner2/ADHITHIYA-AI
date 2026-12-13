@@ -260,12 +260,10 @@ Harness runs (jsdom, stubbed canvas + WebAudio, thousands of frames):
 
 ## Remaining / low-priority observations
 
-1. **`#mSkip` ("TAP TO CONTINUE") has no listener.** Skipping works because `#mantra` itself has a
-   `pointerdown` handler that sets `ritual.skip` after 2.5 s — but the element that *looks* tappable
-   does nothing, which is confusing. Cheap fix: `$('mSkip').onclick=()=>{if(ritual)ritual.skip=true}`.
-2. **Overlay stacking:** `divineCall()` is only guarded by `paused`, so it can be triggered while the
-   boon screen (`#upgrade`) is open, stacking `#codex` over it. `togglePause()` correctly early-returns;
-   the other overlay openers (`divineCall`, `openHow`, `openDiff`) could use the same guard.
+1. **Fixed:** `#mSkip` ("TAP TO CONTINUE") now closes the ritual when tapped after its 2.2-second
+   skip delay.
+2. **Fixed:** overlay openers now reject blocked states, preventing `#codex`, the guide, difficulty
+   controls, or pause menu from stacking over the boon, story, coach, ritual, or end-game screens.
 3. **Audio-only chants:** only four mantras exist as embedded audio (`shield, chakra, durga, hanuman`);
    the other eight fall back to the procedural singer (fixed in #7) or `speechSynthesis`.
 4. `loadAud()` declares `let pr=x.decodeAudioData(...)` then calls `pr&&pr.catch(...)` — `decodeAudioData`
@@ -932,6 +930,9 @@ the story card is z-index 30 and fully opaque. When both were open the upgrade
 panel was underneath the story card: the field was paused, the cards could not
 be clicked, and nothing on screen explained why. `.overlay` is now z-index 40,
 and `levelUp()` defers while a story card is up instead of stacking under it.
+The live playtest exposed why that deferral did not work: a `//` comment had
+swallowed `seen[k]=1; storyOn=paused=true`, so the story overlay never claimed
+the pause state.
 
 **#105 — a stuck pause now says what is holding it.** `pauseHud` only ever
 showed its label for a pause with **no** overlay open -- the one case that never
@@ -996,3 +997,21 @@ projection and `worldAt` all zoom together.
 **Still not verified:** a real two-machine link. The sandbox cannot reach
 `0.peerjs.com`, so everything above is verified against the real code paths on
 both sides with simulated packets, not a real peer connection.
+
+## v10.6 · live playtest fixes
+
+**#106 — story and boon overlays could overlap.** The missing story-state
+assignment (see #104) let combat continue beneath the opening story and open a
+level-up panel over it. Story cards now set their pause/seen state, level-ups
+queue while a story or other blocking screen is active, and queued stories are
+shown before queued boons.
+
+**#107 — HOW TO PLAY did nothing from Pause.** `openHow()` rejected every
+paused call, including the pause-menu button that invoked it. The pause entry
+now opens the guide without unpausing gameplay; closing the guide restores the
+pause menu.
+
+**#108 — LOW VITALITY survived a fresh run.** The warning node's opacity was
+only refreshed during active gameplay, so a warning from the previous run
+could persist through the next reset and its opening story. Reset now hides
+the old warning immediately.
