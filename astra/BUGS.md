@@ -260,12 +260,10 @@ Harness runs (jsdom, stubbed canvas + WebAudio, thousands of frames):
 
 ## Remaining / low-priority observations
 
-1. **`#mSkip` ("TAP TO CONTINUE") has no listener.** Skipping works because `#mantra` itself has a
-   `pointerdown` handler that sets `ritual.skip` after 2.5 s — but the element that *looks* tappable
-   does nothing, which is confusing. Cheap fix: `$('mSkip').onclick=()=>{if(ritual)ritual.skip=true}`.
-2. **Overlay stacking:** `divineCall()` is only guarded by `paused`, so it can be triggered while the
-   boon screen (`#upgrade`) is open, stacking `#codex` over it. `togglePause()` correctly early-returns;
-   the other overlay openers (`divineCall`, `openHow`, `openDiff`) could use the same guard.
+1. **Fixed:** `#mSkip` ("TAP TO CONTINUE") now closes the ritual when tapped after its 2.2-second
+   skip delay.
+2. **Fixed:** overlay openers now reject blocked states, preventing `#codex`, the guide, difficulty
+   controls, or pause menu from stacking over the boon, story, coach, ritual, or end-game screens.
 3. **Audio-only chants:** only four mantras exist as embedded audio (`shield, chakra, durga, hanuman`);
    the other eight fall back to the procedural singer (fixed in #7) or `speechSynthesis`.
 4. `loadAud()` declares `let pr=x.decodeAudioData(...)` then calls `pr&&pr.catch(...)` — `decodeAudioData`
