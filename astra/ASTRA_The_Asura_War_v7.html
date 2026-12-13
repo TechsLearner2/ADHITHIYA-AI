@@ -2335,6 +2335,7 @@ function fxSpeedLines(power){
 function reset(){runBosses=0;runSlain=[];rushCd=0;combo=0;comboT=0;try{mode=localStorage.getItem('astraMode')||mode}catch(e){}applyMode();astras.forEach((a,i)=>{a.damage=BASE[i].d;a.rate=BASE[i].r});gods.forEach((g,i)=>g.duration=GD[i]);BN={};lastOffer=[];
  if(mp.on&&mp.mode==='online'&&mapSeed)seedMap(mapSeed);else makeCity();
  hero={x:map.temple.x,y:map.temple.y+70,r:15,hp:140,maxHp:140,speed:305,angle:-Math.PI/2,fire:0,dashCd:0,power:1,rate:1,range:650,level:1,shield:0,healAura:0};
+ upa=0;upaT=0;upaBroken=false;upaSeen=false;upaHot=false;
  const hpLow=$('hpLow');if(hpLow)hpLow.style.opacity='0';
  if(mp.on&&mp.mode==='couch'){mp.p2=newPlayer(hero.x-54,hero.y+30,P2COL)}
  pendingUp=0;$('obText').textContent=VIL[0].n+' · '+VIL[0].s;$('pauseOv').style.display='none';$('bossPanel').style.display='none';$('divineNotice').style.display='none';$('toast').classList.remove('show');asuras=[];shots=[];effects=[];sparks=[];kills=0;score=0;wave=1;elapsed=0;spawn=1;xp=0;xpNeed=5;divineCharge=100;divineCooldown=0;divine=null;boss=null;invuln=0;shake=0;astraIndex=0;camera={x:hero.x,y:hero.y};
