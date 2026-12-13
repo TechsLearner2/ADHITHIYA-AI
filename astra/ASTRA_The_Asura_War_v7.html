@@ -1593,7 +1593,7 @@ function tickRitual(dt){const R=ritual,g=R.g;R.t+=dt;flash=Math.max(0,flash-dt*1
  if(R.skip||R.t>=40||(R.td&&R.t>=R.se))finishRitual()}
 function finishRitual(){const g=ritual.g;ritual=null;try{speechSynthesis.cancel();TTS.a&&TTS.a.pause();A.src&&A.src.stop()}catch(e){}if(A.ctx&&A.rit)A.rit.gain.setTargetAtTime(0,A.ctx.currentTime,.35);
  $('mantra').classList.remove('show');setTimeout(()=>{if(!ritual)$('mantra').className=''},700);manifest(g);gold=1;novas.push({x:hero.x,y:hero.y,t:0,life:1.2});
- if(A.ctx){const t=A.ctx.currentTime;[0,4,7,12,16].forEach((m,i)=>bell(mf(24+m),t+i*.09,.08));vox(SA*2,t,2.5,'a',.2,A.voice)}}
+ if(A.ctx){const t=A.ctx.currentTime;[0,4,7,12,16].forEach((m,i)=>bell(mf(24+m),t+i*.09,.08));vox(SA*2,t,2.5,'a',.2,A.voice)}advanceQueuedScreens()}
 function sound(f=400,d=.08,type='sine',v=.025){try{const x=initAudio();if(!x)return;if(x.currentTime-(A.sl||0)<.035)return;A.sl=x.currentTime;const o=x.createOscillator(),g=x.createGain(),fl=x.createBiquadFilter();o.type=type;o.frequency.value=f;fl.type='lowpass';fl.frequency.value=Math.max(1800,f*4);g.gain.setValueAtTime(Math.min(v,.045)*1.2,x.currentTime);g.gain.exponentialRampToValueAtTime(.001,x.currentTime+d);o.connect(fl);fl.connect(g);g.connect(A.sfx);o.start();o.stop(x.currentTime+d)}catch(e){}}
 
 /* ===== procedural layouts: a different map every run ===== */
@@ -2335,6 +2335,7 @@ function fxSpeedLines(power){
 function reset(){runBosses=0;runSlain=[];rushCd=0;combo=0;comboT=0;try{mode=localStorage.getItem('astraMode')||mode}catch(e){}applyMode();astras.forEach((a,i)=>{a.damage=BASE[i].d;a.rate=BASE[i].r});gods.forEach((g,i)=>g.duration=GD[i]);BN={};lastOffer=[];
  if(mp.on&&mp.mode==='online'&&mapSeed)seedMap(mapSeed);else makeCity();
  hero={x:map.temple.x,y:map.temple.y+70,r:15,hp:140,maxHp:140,speed:305,angle:-Math.PI/2,fire:0,dashCd:0,power:1,rate:1,range:650,level:1,shield:0,healAura:0};
+ const hpLow=$('hpLow');if(hpLow)hpLow.style.opacity='0';
  if(mp.on&&mp.mode==='couch'){mp.p2=newPlayer(hero.x-54,hero.y+30,P2COL)}
  pendingUp=0;$('obText').textContent=VIL[0].n+' · '+VIL[0].s;$('pauseOv').style.display='none';$('bossPanel').style.display='none';$('divineNotice').style.display='none';$('toast').classList.remove('show');asuras=[];shots=[];effects=[];sparks=[];kills=0;score=0;wave=1;elapsed=0;spawn=1;xp=0;xpNeed=5;divineCharge=100;divineCooldown=0;divine=null;boss=null;invuln=0;shake=0;astraIndex=0;camera={x:hero.x,y:hero.y};
  civilians=[{x:map.temple.x-70,y:map.temple.y+30,rescued:false},{x:map.temple.x+65,y:map.temple.y-35,rescued:false},{x:map.temple.x+20,y:map.temple.y+115,rescued:false}];civilians.forEach((n,i)=>{n.type=['woman','child','elder'][i];n.seed=i*7});saved=0;lost=0;lostS=0;bossKills=0;ultCd=0;bossSp=0;$('ultBtn').style.display='none';tHp=tMax=800;tAtk=0;tSh=180;tShHit=0;saints=[];for(let i=0;i<3;i++){const a=i*TAU/3+.5;saints.push({x:map.temple.x+Math.cos(a)*170,y:map.temple.y+Math.sin(a)*150,hp:60,max:60,seed:i*5})}for(let i=0;i<4;i++)spawnCitizens(true);
@@ -2753,18 +2754,14 @@ const BO=[
  ['wrath','DHARMA\'S WRATH','+1 projectile, +15% crit chance, +1 damage per astra','e',1,()=>hero.level>=6,()=>{hero.multi=(hero.multi||0)+1;hero.crit=(hero.crit||0)+.15;astras.forEach(a=>a.damage+=1)}]];
 function levelUp(){
  if($('upgrade').style.display==='grid'){pendingUp++;return}
- /* The story card is z-index 30 and fully opaque; the upgrade panel used to be
-    z-index 10, so when both were open the panel sat invisibly UNDERNEATH the
-    story -- the field was paused, the cards could not be clicked, and nothing
-    on screen explained it. Card first, then the boon. */
- if(storyOn){pendingUp++;setTimeout(levelUp,700);return}
+ if(storyOn||coachOn||howOpen||ritual||$('codex').style.display==='grid'){pendingUp++;return}
  paused=true;hero.level++;xpNeed=Math.ceil(xpNeed*1.3);
  const W={c:10,r:5,e:3},cur=['agni','varuna','wind','vajra','brahma','naga','nara'][astraIndex];
  let pool=BO.filter(b=>(BN[b[0]]||0)<b[4]&&b[5]()).map(b=>({b,w:W[b[3]]*(b[0]===cur?3:1)*(lastOffer.includes(b[0])?.25:1)})),picks=[];
  while(picks.length<3&&pool.length){let tot=pool.reduce((a,p)=>a+p.w,0),r=Math.random()*tot,k=0;for(;k<pool.length-1;k++){r-=pool[k].w;if(r<=0)break}picks.push(pool[k].b);pool.splice(k,1)}
  lastOffer=picks.map(b=>b[0]);$('upgradeCards').innerHTML='';
  picks.forEach((b,i)=>{const el=document.createElement('div'),n=BN[b[0]]||0;el.className='card '+b[3];el.innerHTML='<div class="kicker">'+{c:'COMMON',r:'RARE',e:'EPIC'}[b[3]]+(b[4]>1?' · LV '+(n+1)+'/'+b[4]:' · ONE-TIME')+'</div><b>'+b[1]+'</b><p>'+b[2]+'</p><div class="cardKey">'+(i+1)+'</div>';
-  el.onclick=()=>{BN[b[0]]=n+1;b[6]();paused=false;$('upgrade').style.display='none';if(pendingUp>0){pendingUp--;setTimeout(levelUp,50)}toast(b[1]);sound(850,.18,'triangle',.04)};$('upgradeCards').appendChild(el)});
+  el.onclick=()=>{BN[b[0]]=n+1;b[6]();paused=false;$('upgrade').style.display='none';advanceQueuedScreens();toast(b[1]);sound(850,.18,'triangle',.04)};$('upgradeCards').appendChild(el)});
  $('upgrade').style.display='grid';sound(440,.3,'sine',.04)}
 let NETGHOST=false;
 function update(dt){
@@ -3843,7 +3840,8 @@ function start(){
  toast('THE ASTRAS AWAKEN'+(device.touch?' · TOUCH CONTROLS':' · '+ (device.pad?'GAMEPAD READY':'KEYBOARD + MOUSE')));sound(520,.25,'sine',.04)}
 /* ===== HOW TO PLAY: guide pages with live sprites + interactive coach tour ===== */
 let storyQ=null;
-let tutT=0,tutRaf=0,tutCvs=[],howOpen=false,coachOn=false,tutPending=false,coachI=0,coachSteps=[];
+function advanceQueuedScreens(){if(storyQ&&!storyOn&&!coachOn&&!howOpen&&!paused&&$('upgrade').style.display!=='grid'&&$('codex').style.display!=='grid'){const k=storyQ;storyQ=null;story(k);return}if(pendingUp>0&&!storyOn&&!coachOn&&!howOpen&&!paused&&!ritual&&$('upgrade').style.display!=='grid'&&$('codex').style.display!=='grid'){pendingUp--;setTimeout(levelUp,50)}}
+let tutT=0,tutRaf=0,tutCvs=[],howOpen=false,howReturnToPause=false,coachOn=false,tutPending=false,coachI=0,coachSteps=[];
 let loopFaults=0;
 const CIT_VOICE=['Thank you!','We prayed you would come!','Save my family!','Praise the astras!','Please hurry!','We believe in you!','Do not leave us!','You are our hope!'];
 const TS={get:()=>{return ACCT.data.tutDone?'1':null},set:()=>{ACCT.mutate(function(d){d.tutDone=true})}};
@@ -4009,8 +4007,8 @@ function openVidya(){
 }
 
 function showHow(i){const P=PAGES[i];tutCvs=[];$('howBody').innerHTML='';P[1]().forEach(n=>$('howBody').appendChild(n));$('howTabs').querySelectorAll('.ht').forEach((b,j)=>b.classList.toggle('on',j===i));$('howto').dataset.i=i;$('howBody').scrollTop=0;$('howPanel').scrollTop=0}
-function openHow(){if(!active||paused||ritual||storyOn||coachOn||$('upgrade').style.display==='grid'||$('codex').style.display==='grid'||$('diffMenu').style.display==='grid'||$('pauseOv').style.display==='grid'||$('end').style.display==='grid')return;howOpen=true;$('howTabs').innerHTML='';PAGES.forEach((p,i)=>{const b=document.createElement('button');b.className='ht';b.textContent=p[0];b.onclick=()=>showHow(i);$('howTabs').appendChild(b)});$('howto').style.display='grid';showHow(0);if(!tutRaf)tutLoop()}
-function closeHow(){howOpen=false;tutCvs=[];$('howto').style.display='none'}
+function openHow(fromPause){const fromPauseMenu=fromPause===true;if(!active||ritual||storyOn||coachOn||(!fromPauseMenu&&paused)||(fromPauseMenu&&(!paused||$('pauseOv').style.display!=='grid'))||$('upgrade').style.display==='grid'||$('codex').style.display==='grid'||$('diffMenu').style.display==='grid'||(!fromPauseMenu&&$('pauseOv').style.display==='grid')||$('end').style.display==='grid')return;howReturnToPause=fromPauseMenu;if(fromPauseMenu)$('pauseOv').style.display='none';howOpen=true;$('howTabs').innerHTML='';PAGES.forEach((p,i)=>{const b=document.createElement('button');b.className='ht';b.textContent=p[0];b.onclick=()=>showHow(i);$('howTabs').appendChild(b)});$('howto').style.display='grid';showHow(0);if(!tutRaf)tutLoop()}
+function closeHow(){howOpen=false;tutCvs=[];$('howto').style.display='none';if(howReturnToPause){howReturnToPause=false;paused=true;$('pauseOv').style.display='grid'}advanceQueuedScreens()}
 /* interactive coach tour */
 function mmRect(){const sm=W<=760||H<=500,mw=sm?96:116,mh=sm?68:82;return{left:W-mw-(sm?9:14),top:sm?(H>500?116:66):H-mh-14,width:mw,height:mh}}
 function buildSteps(){const T=$('mobile').style.display==='block',S=[{t:'WELCOME, GUARDIAN',x:'This quick tour shows every control. Protect the temple, rescue citizens and slay the Asuras. Tap NEXT.'},{sel:'.stats',t:'BATTLE STATS',x:'Wave, time, Asuras fallen and the astra you hold. A boss warlord arrives every third wave.'},{sel:'#bottom',t:'YOUR BARS',x:'VITALITY is your health. DIVINE FAVOUR fills as you fight; when READY you can call a god. ASTRA MASTERY fills with kills and gives you boons.'},{sel:'#objective',t:'OBJECTIVE LINE',x:'TEMPLE health %, RISHIS alive, SAVED citizens, PERIL (citizens in danger) and LOST. If the temple reaches 0 you lose.'},{rect:mmRect,t:'MINIMAP',x:'Yellow = you · red = Asuras · white = boss · green = citizens in peril · gold = temple. Rescue the green dots!'}];
@@ -4030,15 +4028,14 @@ function startCoach(){if(!active||coachOn)return;coachOn=true;paused=true;coachS
  const el=$('coach');el.style.display='block';
  el.onclick=function(e){if(e.target===el)endCoach()};   /* click the dim = leave */
  coachShow()}
-function endCoach(){if(coachShow.prev)coachShow.prev();coachShow.prev=null;coachOn=false;$('coach').style.display='none';$('cSpot').style.cssText='';TS.set();if($('pauseOv').style.display!=='grid')paused=false;
- if(storyQ){const q=storyQ;storyQ=null;setTimeout(()=>{try{story(q)}catch(e){}},260)}}
+function endCoach(){if(coachShow.prev)coachShow.prev();coachShow.prev=null;coachOn=false;$('coach').style.display='none';$('cSpot').style.cssText='';TS.set();if($('pauseOv').style.display!=='grid')paused=false;advanceQueuedScreens()}
 $('cNext').onclick=()=>{if(coachI>=coachSteps.length-1)endCoach();else{coachI++;coachShow()}};$('cBack').onclick=()=>{if(coachI>0){coachI--;coachShow()}};$('cSkip').onclick=endCoach;
 addEventListener('keydown',e=>{
  /* 1/2/3 pick an upgrade card - the hint is printed on each card */
  if($('upgrade').style.display==='grid'&&/^Digit[123]$/.test(e.code)){const cards=$('upgradeCards').children;const c=cards[+e.code.slice(5)-1];if(c){e.preventDefault();c.click();return}}
  if(coachOn){if(e.code==='Enter'||e.code==='ArrowRight'||e.code==='Space'){e.preventDefault();$('cNext').click()}else if(e.code==='ArrowLeft')$('cBack').click();else if(e.code==='Escape')endCoach()}else if(howOpen&&e.code==='Escape'){closeHow()}},true);
 addEventListener('resize',()=>{if(coachOn)coachShow()});
-$('howBtn').onclick=openHow;$('codexBtn').onclick=openVidya;$('vidyaClose').onclick=()=>{$('vidya').style.display='none'};$('howPause').onclick=openHow;$('howClose').onclick=closeHow;$('howTour').onclick=()=>{closeHow();if(active){$('pauseOv').style.display='none';paused=false;setTimeout(startCoach,150)}else{tutPending=true;start()}};
+$('howBtn').onclick=openHow;$('codexBtn').onclick=openVidya;$('vidyaClose').onclick=()=>{$('vidya').style.display='none'};$('howPause').onclick=()=>openHow(true);$('howClose').onclick=closeHow;$('howTour').onclick=()=>{closeHow();if(active){$('pauseOv').style.display='none';paused=false;setTimeout(startCoach,150)}else{tutPending=true;start()}};
 $('start').onclick=start;$('again').onclick=start;
 /* Same-screen co-op has been removed: the camera is locked to Player 1, so
    Player 2 could move but the screen never followed them and it played badly.
@@ -4229,15 +4226,16 @@ if(fx==='fire')x+=`<g class="fl"><path d="M300 215 q-14 -40 4 -62 q4 24 22 32 q6
  if(!d[7])x+=`<g class="bob" fill="#07040c"><circle cx="86" cy="168" r="7"/><path d="M78 177h16l5 36H73z"/><path class="sf" d="M82 174q-18 4-26-2q10 12 26 8z"/><path d="M108 156q22 28 0 60" stroke="#07040c" stroke-width="2.5" fill="none"/><line class="ar" x1="100" y1="186" x2="130" y2="186" stroke="#ffe28a" stroke-width="2"/></g>`;
  return `<svg viewBox="0 0 400 260" preserveAspectRatio="xMidYMid slice">${x}${d[8]||''}</svg>`}
 function story(k){const d=SB[k];if(!d||seen[k]||storyOn||ritual||!active)return;
- if(paused&&!coachOn)return;                     // another overlay owns the pause
- if(coachOn||$('upgrade').style.display==='grid'||$('codex').style.display==='grid'){storyQ=k;return}  // queue itseen[k]=1;storyOn=paused=true;
+ if(coachOn||howOpen||$('upgrade').style.display==='grid'||$('codex').style.display==='grid'){storyQ=k;return}
+ if(paused)return;
+ seen[k]=1;storyOn=paused=true;
  const el=$('story'),out=$('sL'),sv=$('sArt'),cd=$('sCard');let i=0,ci=0,tm=null,au=null,txt='';cd.textContent=d.t;cd.className='';void cd.offsetWidth;cd.className='on';el.className='on';
  const show=()=>{const h=d.s[i],bg=SC[h[0]];const fx={forest:'ember',mist:'fog',fire:'ember',sea:'fog',dawn:'shaft',hills:'sparks',war:'sparks'}[h[0]]||'sparks';sv.innerHTML=art(['',...bg,'',1,h[2].map(a=>CH[a[0]](...a.slice(1))).join('')+beatFX(fx)+beatFX(h[0]==='fire'?'ember':h[0]==='sea'?'rain':'')]);if(sv.firstChild)sv.firstChild.style.animation='fi .9s ease-out,c'+h[1]+' 9s ease-out forwards,cammove 9s linear forwards';$('sT').textContent=h[3];$('sT').style.color=SP[h[3]]||'#ffd98a';
   /* replay the beat-in animations so each shot lands fresh */
   for(const id of ['sT','sL']){const e2=$(id);e2.style.animation='none';void e2.offsetWidth;e2.style.animation=''}
   try{if(h[5]==='boom')sound(70,.5,'sawtooth',.06);else if(h[5]==='chime')sound(988,.5,'sine',.04)}catch(e){}
   txt=h[4];ci=0;out.textContent='';clearInterval(tm);tm=setInterval(()=>{out.textContent=txt.slice(0,++ci);if(ci>=txt.length){clearInterval(tm);if(d.auto)au=setTimeout(next,1800)}},30)},
- close=()=>{clearInterval(tm);clearTimeout(au);el.className='';cd.className='';storyOn=false;paused=false},
+ close=()=>{clearInterval(tm);clearTimeout(au);el.className='';cd.className='';storyOn=false;paused=false;advanceQueuedScreens()},
  next=()=>{clearTimeout(au);if(ci<txt.length){clearInterval(tm);ci=txt.length;out.textContent=txt;if(d.auto)au=setTimeout(next,1800);return}if(++i>=d.s.length)close();else show()};
  el.onclick=next;$('sSkip').onclick=e=>{e.stopPropagation();close()};show()}
 function makeIcon(){const k=document.createElement('canvas');k.width=k.height=192;const g=k.getContext('2d'),r=g.createLinearGradient(0,0,192,192);r.addColorStop(0,'#2a1146');r.addColorStop(1,'#a3202e');g.fillStyle=r;g.fillRect(0,0,192,192);

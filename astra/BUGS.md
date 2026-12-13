@@ -930,9 +930,30 @@ the story card is z-index 30 and fully opaque. When both were open the upgrade
 panel was underneath the story card: the field was paused, the cards could not
 be clicked, and nothing on screen explained why. `.overlay` is now z-index 40,
 and `levelUp()` defers while a story card is up instead of stacking under it.
+The live playtest exposed why that deferral did not work: a `//` comment had
+swallowed `seen[k]=1; storyOn=paused=true`, so the story overlay never claimed
+the pause state.
 
 **#105 — a stuck pause now says what is holding it.** `pauseHud` only ever
 showed its label for a pause with **no** overlay open -- the one case that never
 actually happens -- so a real stuck pause showed nothing at all. It now names
 the owner: THE STORY IS OPEN · CLICK THE CARD / THE TOUR IS OPEN · FINISH OR
 SKIP IT / CHOOSE AN UPGRADE · PRESS 1, 2 OR 3 / PAUSED · PRESS P OR ESC.
+
+## v10.6 · live playtest fixes
+
+**#106 — story and boon overlays could overlap.** The missing story-state
+assignment (see #104) let combat continue beneath the opening story and open a
+level-up panel over it. Story cards now set their pause/seen state, level-ups
+queue while a story or other blocking screen is active, and queued stories are
+shown before queued boons.
+
+**#107 — HOW TO PLAY did nothing from Pause.** `openHow()` rejected every
+paused call, including the pause-menu button that invoked it. The pause entry
+now opens the guide without unpausing gameplay; closing the guide restores the
+pause menu.
+
+**#108 — LOW VITALITY survived a fresh run.** The warning node's opacity was
+only refreshed during active gameplay, so a warning from the previous run
+could persist through the next reset and its opening story. Reset now hides
+the old warning immediately.
