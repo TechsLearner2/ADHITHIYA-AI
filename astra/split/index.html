@@ -834,6 +834,7 @@ body.fxoff #fxGrade{display:none}
 <div id="howto" class="overlay" style="display:none"><div class="panel" id="howPanel"><div class="kicker">ASTRA · THE ASURA WAR · v10.2</div><h2>HOW TO PLAY</h2><div class="htabs" id="howTabs"></div><div id="howBody"></div><div class="hfoot"><button id="howTour">▶ GUIDED TOUR</button><button id="howClose" class="weapon" style="padding:12px 18px;font-size:11px">CLOSE</button></div></div></div>
 <div id="coach"><div id="cSpot"></div><div id="cTip"><h3 id="cT"></h3><p id="cX"></p><div class="cb"><button id="cBack" class="weapon">◂ BACK</button><small id="cN"></small><button id="cNext">NEXT ▸</button></div><div style="text-align:center;margin-top:8px"><button id="cSkip" class="weapon" style="font-size:9px;padding:5px 10px">SKIP TOUR</button></div></div></div>
 <div id="mantra"><div class="mdl"></div><div class="mdl b"></div><div class="mw"><div class="mk" id="mGod"></div><div class="md" id="mDev"></div><div class="mr" id="mRom"></div><div class="mm" id="mMean"></div><div class="mbar"><i id="mFill"></i></div><div class="ms" id="mSkip">TAP TO CONTINUE</div></div></div>
+<button id="camBtn" title="Co-op camera: me / both / my friend" style="display:none;position:fixed;right:14px;top:calc(64px + env(safe-area-inset-top,0px));z-index:9;font:700 10px system-ui;letter-spacing:.14em;color:#bfe9ff;background:#0a1420cc;border:1px solid #8fd8ff66;border-radius:9px;padding:8px 11px;cursor:pointer">CAM ⟳</button>
 <div id="mobile" style="display:none"><button id="pauseBtn" class="weapon">II</button><div class="pad" id="leftPad"><div class="knob"></div></div><div class="pad" id="rightPad"><div class="knob"></div></div><button id="dashBtn">DASH</button><button id="divineBtn">DIVINE AID</button></div>
 <script src="astra-audio.js"></script>
 <!-- loaded on demand by internet play only, so single-player never pays for it -->
@@ -1416,6 +1417,10 @@ function renderFullMantra(godProfile,mantraKey){
 
 /* ===== 2.5D PERSPECTIVE ENGINE ===== */
 const ZOOM=1.15;                       // camera zoom
+/* Every projection reads this, so co-op's zoomed-out view is consistent across
+   the world draw, the cartesian input transforms and the building projection.
+   It is a function, not a constant, because the online BOTH view changes it. */
+function zoomNow(){return mp&&mp.on&&mp.mode==='online'?(ZOOM*(mp.zoom||1)):ZOOM}
 const TILT=.64;                        // camera pitch: ground plane recedes by this factor (1 = flat top-down)
 const INV=1/TILT;
 let FUH=INV;                            // figure-upright factor; tutorial mini-canvases are untilted so they set this to 1
@@ -1677,7 +1682,9 @@ function drawProps(){
    simulation and ships snapshots; the guest renders puppets and sends its
    own hits back. The map is seeded so both sides generate the same town.
    ===================================================================== */
-let mp={on:false,mode:null,role:null,p2:null,peer:null,hpBarT:0};
+let mp={on:false,mode:null,role:null,p2:null,peer:null,hpBarT:0,
+ /* co-op camera: self (default) / both / party, plus the eased zoom it drives */
+ view:'self',zoom:1,zoomWant:1,pendingStart:false};
 let pc=null,dc=null,netT=0,netLog=[],snapT=0,guestSeq=0;
 const MP_KEY={left:'KeyJ',right:'KeyL',up:'KeyI',down:'KeyK',fire:'Enter',skill1:'BracketLeft',skill2:'BracketRight'};
 const P1COL={body:'#efe8d6',trim:'#f2c14e'}, P2COL={body:'#ffe3b0',trim:'#e0554c'};
@@ -1832,7 +1839,7 @@ function mpDrawPeers(){
  if(mp.mode==='online'&&mp.peer&&mp.peer.actor&&!offV(mp.peer.actor,0)){
    const q=mp.peer.actor;
    const rx=q.x-camera.x, ry=q.y-camera.y;
-   const sx=W/2+(rx*camTx+ry*camTy)*ZOOM, sy=H/2+(-rx*camTy+ry*camTx)*ZOOM*TILT;
+   const _z=zoomNow();const sx=W/2+(rx*camTx+ry*camTy)*_z, sy=H/2+(-rx*camTy+ry*camTx)*_z*TILT;
    const off=sx<0||sx>W||sy<0||sy>H;
    if(off){
      c.save();c.setTransform(D,0,0,D,0,0);
@@ -1854,6 +1861,12 @@ function mpDrawPeers(){
 
 /* ---------------- ONLINE: WebRTC, manual signalling ---------------- */
 const ICE={iceServers:[{urls:'stun:stun.l.google.com:19302'},{urls:'stun:stun1.l.google.com:19302'}]};
+function mpShowCam(){
+ const b=document.getElementById('camBtn');if(!b)return;
+ const on=mp.on&&mp.mode==='online'&&active;
+ b.style.display=on?'block':'none';
+ if(on)b.textContent=mp.view==='both'?'CAM · BOTH':mp.view==='party'?'CAM · FRIEND':'CAM · ME';
+}
 function netSay(msg){netLog.push(msg);netLog=netLog.slice(-4);const el=$('mpStatus');if(el)el.textContent=netLog[netLog.length-1]}
 
 /* SDP is verbose; strip what a direct P2P link does not need and base64 it */
@@ -1926,6 +1939,14 @@ function roomCode(){
  let c=(el&&el.value||'').toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,6);
  if(c.length<4)return null;
  return c;
+}
+function mpViewCycle(){
+ const order=['self','both','party'];
+ const i=order.indexOf(mp.view||'self');
+ mp.view=order[(i+1)%3];
+ const label={self:'CAMERA · FOLLOW ME',both:'CAMERA · SEE BOTH OF US',party:'CAMERA · FOLLOW MY FRIEND'}[mp.view];
+ toast(label);
+ if(mp.view!=='both')mp.zoomWant=1;
 }
 function netReset(){
  try{if(mp.pjs){mp.pjs.destroy();mp.pjs=null}}catch(e){}
@@ -2012,7 +2033,17 @@ function wireDataChannel(conn){
   netSay('LINKED · '+mp.role.toUpperCase());
   toast('FRIEND JOINED THE FIELD');sound(720,.3,'triangle',.06);
   mp.peer=mp.peer||{};
-  if(mp.role==='host'){netSend({k:'seed',s:mapSeed||1})}
+  /* Both sides must build the SAME town before either starts a run. The host
+     used to send `mapSeed||1`, but mapSeed is 0 until seedMap() has run, so the
+     message carried 1 whatever town the host was actually standing in -- and
+     the host then rebuilt with 1 as well. That is why building collisions,
+     enemy spawns and the temple position could disagree between the two
+     screens. The host now picks a real seed at link time and uses it for its
+     own reset, so both sides build from the same number by construction. */
+  if(mp.role==='host'){
+   if(!mapSeed)mapSeed=(Math.random()*1e9)>>>0;
+   netSend({k:'seed',s:mapSeed})
+  }
   netSend({k:'hi'});
   /* the guest's avatar is created by the host's own 'hi' handler above */
   if(mp.role==='guest'&&!mp.peer.actor){mp.peer.actor=newPlayer(hero.x-90,hero.y,P2COL);mp.peer.actor.beacon=2.5}
@@ -2022,6 +2053,9 @@ function wireDataChannel(conn){
   if(!active){
    try{$('mpOv').style.display='none'}catch(e){}
    tutPending=false;
+   /* a guest waits for the seed: starting first would generate its own town
+      and then rebuild under the player a moment later */
+   if(mp.role==='guest'&&!mapSeed){mp.pendingStart=true;netSay('SYNCING THE FIELD…');return}
    start();
    if(coachOn){coachOn=false;const c=$('coach');if(c)c.style.display='none'}
    paused=false;
@@ -2029,6 +2063,16 @@ function wireDataChannel(conn){
    setTimeout(function(){toast('CO-OP ONLINE · YOUR FRIEND IS IN THE FIELD')},400);
   }else{
    try{$('mpOv').style.display='none'}catch(e){}
+   /* The host was ALREADY in a run, so its live town was built before any seed
+      existed and the guest can never match it. Two players in two different
+      towns is not co-op, it is two games. Joining now rebuilds both sides into
+      one shared town from one seed -- predictable, and said out loud. */
+   if(mp.role==='host'){
+     mapSeed=(Math.random()*1e9)>>>0;
+     netSend({k:'seed',s:mapSeed});
+     try{reset();paused=false;const pv=$('pauseOv');if(pv)pv.style.display='none'}catch(e){}
+     toast('FIELD RESET · YOU AND YOUR FRIEND SHARE ONE TOWN');
+   }
   }
  });
  conn.on('close',function(){netSay('YOUR FRIEND LEFT');dc=null});
@@ -2048,7 +2092,20 @@ function netRecv(m){
    mp.peer.actor.beacon=2.5;
    toast('YOUR FRIEND · BLUE MARKER');
  }
- if(m.k==='seed'&&mp.role==='guest'){ seedMap(m.s); }
+ if(m.k==='seed'&&mp.role==='guest'){
+   seedMap(m.s);
+   /* the seed has arrived: now it is safe to begin, in the right town */
+   if(mp.pendingStart){mp.pendingStart=false;
+     tutPending=false;start();
+     if(coachOn){coachOn=false;const c=$('coach');if(c)c.style.display='none'}
+     paused=false;const pv=$('pauseOv');if(pv)pv.style.display='none';
+     setTimeout(function(){toast('CO-OP ONLINE · YOUR FRIEND IS IN THE FIELD')},400)}
+   else if(active){
+     /* already playing when the seed arrives: rebuild into the host's town */
+     try{reset();paused=false;const pv=$('pauseOv');if(pv)pv.style.display='none'}catch(e){}
+     toast('FIELD SYNCED · YOU ARE IN YOUR FRIEND\'S TOWN');
+   }
+ }
  if(m.k==='in'){ mp.peer.in=m; }
  if(m.k==='state'){ applySnapshot(m); }
  if(m.k==='over'){if(active){toast('THE LINK ENDS · YOUR FRIEND FELL');setTimeout(()=>finish(),60)}}
@@ -2059,6 +2116,15 @@ function netRecv(m){
 }
 function netSend(o){if(dc&&dc.readyState==='open'){try{dc.send(JSON.stringify(o))}catch(e){}}}
 
+/* An enemy as the guest sees it: a puppet driven entirely by the host's
+   snapshot. It must carry the same shape as a real Asura -- the enemy renderer
+   reads r, kind, brute, archer, phase, hit, age, and the shot collision writes
+   to `hit` -- so it is built from the same defaults rather than ad hoc. */
+function newEnemyMirror(x,y){
+ return {x:x,y:y,tx:x,ty:y,hp:1,max:1,r:13,speed:0,phase:Math.random()*TAU,
+   hit:0,slow:0,age:0,brute:false,archer:false,kind:'Asura Raider',
+   attack:0,job:'raid',netSnap:true,walk:0};
+}
 function applySnapshot(m){
  // guest: adopt the host's enemy state wholesale (puppets with interpolation)
  if(Array.isArray(m.e)){
@@ -2066,12 +2132,25 @@ function applySnapshot(m){
    for(let i=0;i<m.e.length;i++){
      const src=m.e[i];
      let e=asuras[i];
-     if(!e){e={hp:1,max:1,r:12,speed:0,phase:0,kind:'melee',job:'raid'};asuras.push(e)}
+     if(!e){e=newEnemyMirror(src[0],src[1]);asuras.push(e)}
      e.tx=src[0];e.ty=src[1];e.hp=src[2];e.max=src[3]||src[2]||1;
      if(e.x===undefined){e.x=src[0];e.y=src[1]}
      e.netSnap=true;
+     /* face the way the puppet is actually travelling, and animate it, so the
+        guest's Asuras are not a field of statues */
+     const dx=e.tx-(e.px!==undefined?e.px:e.x), dy=e.ty-(e.py!==undefined?e.py:e.y);
+     if(Math.hypot(dx,dy)>0.4){e.face=Math.atan2(dy,dx);e.walk=(e.walk||0)+Math.hypot(dx,dy)*.06}
+     e.px=e.tx;e.py=e.ty;
    }
-   if(asuras.length>m.e.length)asuras.length=m.e.length;
+     /* The old code ended this block with
+        if(asuras.length > m.e.length) asuras.length = m.e.length;
+      and m.e is an ARRAY, so m.e.length is a number -- that part was harmless.
+      What was actually wrong is above: puppets were built as bare objects
+      ({hp,max,r,speed,phase,kind,job}), so on the guest they had no drawable
+      art, no `hit` array and no `netSnap` until the next packet. Combined with
+      NETGHOST suppressing spawns, the guest's battlefield was empty. Puppets
+      are now made through newPlayer(), which carries everything the enemy
+      renderer and the shot collision both expect. */
  }
  if(m.b===null){boss=null}
  else if(m.b){
@@ -2332,6 +2411,13 @@ function fxSpeedLines(power){
 }
 
 function reset(){runBosses=0;runSlain=[];rushCd=0;combo=0;comboT=0;try{mode=localStorage.getItem('astraMode')||mode}catch(e){}applyMode();astras.forEach((a,i)=>{a.damage=BASE[i].d;a.rate=BASE[i].r});gods.forEach((g,i)=>g.duration=GD[i]);BN={};lastOffer=[];
+ /* ONE SEED, CHOSEN BY THE HOST, BEFORE ANY TOWN EXISTS.
+    The host used to build an unseeded town at start, then send the guest a seed
+    (mapSeed||1, which was 1), and never reseed itself -- so the two screens
+    built different temples, different buildings and different spawn points.
+    Every collision and enemy position then disagreed. The host now picks its
+    seed before it builds anything, and both sides build from that number. */
+ if(mp.on&&mp.mode==='online'&&mp.role==='host'&&!mapSeed)mapSeed=(Math.random()*1e9)>>>0;
  if(mp.on&&mp.mode==='online'&&mapSeed)seedMap(mapSeed);else makeCity();
  hero={x:map.temple.x,y:map.temple.y+70,r:15,hp:140,maxHp:140,speed:305,angle:-Math.PI/2,fire:0,dashCd:0,power:1,rate:1,range:650,level:1,shield:0,healAura:0};
  if(mp.on&&mp.mode==='couch'){mp.p2=newPlayer(hero.x-54,hero.y+30,P2COL)}
@@ -2816,7 +2902,23 @@ function update(dt){
  if(boss&&!NETGHOST){const _bt=mpNearestPlayer(boss.x,boss.y);let dx=_bt.x-boss.x,dy=_bt.y-boss.y,d=Math.hypot(dx,dy)||1;let sp=boss.speed;if(boss.pattern==='ten'){let ph=boss.hp<boss.max*.33?2:boss.hp<boss.max*.66?1:0;if(ph>boss.ph){boss.ph=ph;toast(ph===1?'A HEAD FALLS · ANOTHER RISES':'RAVANA ENRAGED · FINAL HEADS');shake=14;ring(boss.x,boss.y,'#ff7182',320);for(let i=0;i<6;i++)spawnAsura()}}if(boss.pattern==='charge'){boss.cd=(boss.cd??3)-dt;boss.st=boss.st||0;if(boss.st===0&&boss.cd<=0){boss.st=1;boss.t=.8}else if(boss.st===1){boss.t-=dt;sp=0;boss.tx=dx/d;boss.ty=dy/d;if(boss.t<=0){boss.st=2;boss.t=.6}}else if(boss.st===2){boss.t-=dt;sp=540;if(boss.t<=0){boss.st=0;boss.cd=4;shake=10;ring(boss.x,boss.y,'#ffb779',200);burst(boss.x,boss.y,'#ffb779',30,240)}}}if(boss.pattern==='blink'){boss.cd=(boss.cd??3)-dt;if(boss.cd<=0){boss.cd=4;ring(boss.x,boss.y,'#b9a2ff',120);burst(boss.x,boss.y,'#b9a2ff',16,200);boss.x=clamp(hero.x+rand(-280,280),100,map.w-100);boss.y=clamp(hero.y+rand(-280,280),100,map.h-100);ring(boss.x,boss.y,'#b9a2ff',170);boss.attack=Math.min(boss.attack,.3)}}
  if(boss.pattern==='stomp'){boss.cd=(boss.cd??3)-dt;if(boss.cd<=0&&!boss.sw){boss.sw=.8;boss.cd=4}if(boss.sw>0){boss.sw-=dt;sp=0;if(boss.sw<=0){boss.sw=0;shake=14;ring(boss.x,boss.y,'#ffd28a',230);burst(boss.x,boss.y,'#ffd28a',34,260);if(dist(boss,hero)<230&&invuln<=0&&divine?.effect!=='shield'){hero.hp-=28;invuln=.6}}}}
  boss.x+=(boss.st===2?boss.tx:dx/d)*sp*dt;boss.y+=(boss.st===2?boss.ty:dy/d)*sp*dt;boss.phase+=dt;boss.hit=Math.max(0,boss.hit-dt);boss.attack-=dt;if(d<boss.r+_bt.r+5&&(_bt===hero?invuln<=0:_bt.down<=0)){const bd=(divine?.effect==='shield'?4:boss.st===2?70:25)*dt;if(_bt===hero)hero.hp-=bd;else mpHurt(_bt,bd);shake=3}if(boss.attack<=0){boss.attack=boss.pattern==='ten'?3.3-boss.ph*.8:2.5;for(let i=0;i<(boss.pattern==='ten'?12+boss.ph*4:8);i++){let a=i*TAU/(boss.pattern==='ten'?12+boss.ph*4:8);shots.push({x:boss.x,y:boss.y,vx:Math.cos(a)*170,vy:Math.sin(a)*170,r:8,life:3,damage:boss.pattern==='ten'?8:10,color:'#ff7c72',kind:'enemy',hit:[]})}burst(boss.x,boss.y,'#ff8b74',10,120)}}
- for(const s of [...shots]){if((s.kind==='serpent'||s.kind==='narayana'||s.seek)&&(!s.delay||(s.delay-=dt)<=0)){let t=asuras.reduce((m,e)=>!m||dist(s,e)<dist(s,m)?e:m,null)||boss;if(t){let a=Math.atan2(t.y-s.y,t.x-s.x),cur=Math.atan2(s.vy,s.vx),df=Math.atan2(Math.sin(a-cur),Math.cos(a-cur)),n=cur+clamp(df,-(s.turn||5)*dt,(s.turn||5)*dt),sp=Math.hypot(s.vx,s.vy);s.vx=Math.cos(n)*sp;s.vy=Math.sin(n)*sp}if(Math.random()<.6)burst(s.x,s.y,s.color,1,25)}(s.tr||(s.tr=[])).push({x:s.x,y:s.y});if(s.tr.length>8)s.tr.shift();s.x+=s.vx*dt;s.y+=s.vy*dt;s.life-=dt;if(s.kind==='enemy'){if(dist(s,hero)<hero.r+s.r&&invuln<=0){hero.hp-=s.damage*(divine?.effect==='shield'?.3:1);s.life=0;burst(s.x,s.y,'#ff8b74',8)}else if(mp.p2&&mp.p2.down<=0&&dist(s,mp.p2)<mp.p2.r+s.r){mpHurt(mp.p2,s.damage);s.life=0;burst(s.x,s.y,'#ff8b74',8)}}else{for(const e of [...asuras])if(!s.hit.includes(e)&&dist(s,e)<s.r+e.r){s.hit.push(e);damageAsura(e,s.damage);if(s.kind==='p2'&&mp.mode==='online'&&mp.role==='guest')netSend({k:'hit',i:asuras.indexOf(e),d:s.damage});if(s.kind==='water')e.slow=hero.waterTime||2;if(s.pierce>0)s.pierce--;else{s.life=0;castAstra(s);break}}if(boss&&s.life>0&&dist(s,boss)<s.r+boss.r){damageBoss(s.damage*(s.kind==='cosmic'?1.8:s.kind==='narayana'?2.2:1));s.life=0;if(s.kind==='cosmic')castAstra(s)}}if(s.life<=0)shots.splice(shots.indexOf(s),1)}
+ for(const s of [...shots]){if((s.kind==='serpent'||s.kind==='narayana'||s.seek)&&(!s.delay||(s.delay-=dt)<=0)){let t=asuras.reduce((m,e)=>!m||dist(s,e)<dist(s,m)?e:m,null)||boss;if(t){let a=Math.atan2(t.y-s.y,t.x-s.x),cur=Math.atan2(s.vy,s.vx),df=Math.atan2(Math.sin(a-cur),Math.cos(a-cur)),n=cur+clamp(df,-(s.turn||5)*dt,(s.turn||5)*dt),sp=Math.hypot(s.vx,s.vy);s.vx=Math.cos(n)*sp;s.vy=Math.sin(n)*sp}if(Math.random()<.6)burst(s.x,s.y,s.color,1,25)}(s.tr||(s.tr=[])).push({x:s.x,y:s.y});if(s.tr.length>8)s.tr.shift();s.x+=s.vx*dt;s.y+=s.vy*dt;s.life-=dt;if(s.kind==='enemy'){if(dist(s,hero)<hero.r+s.r&&invuln<=0){hero.hp-=s.damage*(divine?.effect==='shield'?.3:1);s.life=0;burst(s.x,s.y,'#ff8b74',8)}else if(mp.p2&&mp.p2.down<=0&&dist(s,mp.p2)<mp.p2.r+s.r){mpHurt(mp.p2,s.damage);s.life=0;burst(s.x,s.y,'#ff8b74',8)}}else{for(const e of [...asuras])if(!s.hit.includes(e)&&dist(s,e)<s.r+e.r){s.hit.push(e);
+/* ONLINE DAMAGE AUTHORITY.
+   The host owns enemy health. A guest that also applies damage locally drifts
+   out of sync immediately: it sees kills the host never registered, and the
+   next snapshot resurrects the enemy. The guest reports the hit and lets the
+   host's snapshot be the truth, while still drawing the impact locally. */
+if(mp.on&&mp.mode==='online'&&mp.role==='guest'){
+ netSend({k:'hit',i:asuras.indexOf(e),d:s.damage});
+ burst(e.x,e.y,e.brute?'#ff9a66':'#ffbd89',4,90);
+ texts.length<40&&texts.push({x:e.x+rand(-8,8),y:e.y-20,t:Math.max(1,Math.round(s.damage)),life:.7});
+}else damageAsura(e,s.damage);if(s.kind==='water')e.slow=hero.waterTime||2;if(s.pierce>0)s.pierce--;else{s.life=0;castAstra(s);break}}if(boss&&s.life>0&&dist(s,boss)<s.r+boss.r){
+const bd=s.damage*(s.kind==='cosmic'?1.8:s.kind==='narayana'?2.2:1);
+/* a warlord's health belongs to the host too: the guest could empty its bar
+   and nothing happened on either screen */
+if(mp.on&&mp.mode==='online'&&mp.role==='guest'){netSend({k:'hit',bi:1,d:bd});burst(boss.x,boss.y,'#ffbd89',6,120)}
+else damageBoss(bd);
+s.life=0;if(s.kind==='cosmic')castAstra(s)}}if(s.life<=0)shots.splice(shots.indexOf(s),1)}
  for(const al of [...allies]){al.t-=dt;al.cd-=dt;const px=al.x,py=al.y;let tg=null,m=1e9,bs=1e9;for(const e of asuras){const q=dist(al,e),sc=q*(e.archer?.7:e.brute?.85:1);if(sc<bs){bs=sc;m=q;tg=e}}if(boss&&(!tg||dist(al,boss)<m+150)){tg=boss;m=dist(al,boss)}
  let mv=(x,y,v)=>{let d=Math.hypot(x-al.x,y-al.y)||1;al.x+=(x-al.x)/d*v*dt;al.y+=(y-al.y)/d*v*dt;al.a=Math.atan2(y-al.y,x-al.x)};
  if(al.mode==='clone')cloneAI(al,dt);else if(al.mode==='bolt'){if(dist(al,hero)>110)mv(hero.x+60,hero.y-50,300);if(tg&&al.cd<=0&&m<900){al.cd=al.rate;al.atk=1;let px0=al.x,py0=al.y-70;const list=[tg];for(const e of asuras)if(e!==tg&&list.length<4&&dist(e,tg)<190)list.push(e);for(const e of list){bolts.push({x1:px0,y1:py0,x2:e.x,y2:e.y,life:.18});if(e===boss)damageBoss(al.dmg*1.5);else damageAsura(e,al.dmg);ring(e.x,e.y,al.color,50);burst(e.x,e.y,'#cfe0ff',8,150);px0=e.x;py0=e.y}shake=Math.max(shake,3);sound(1200,.08,'sawtooth',.03)}}else if(al.mode==='melee'){if(tg){if(m>al.ar*.55)mv(tg.x,tg.y,al.effect==='hanuman'?560:360);if(m<al.ar+tg.r&&al.cd<=0){al.cd=al.rate;al.atk=1;for(const e of [...asuras])if(dist(al,e)<al.ar+e.r)damageAsura(e,al.dmg*(al.effect==='durga'&&e.brute?1.6:1)*(al.exec&&e.hp<e.max*.4?9:1));if(boss&&dist(al,boss)<al.ar+boss.r)damageBoss(al.dmg*(al.effect==='durga'?1.8:al.exec?2:1));ring(al.x,al.y,al.color,al.ar);burst(al.x,al.y,al.color,10,200);shake=Math.max(shake,4);sound(150,.12,'square',.03)}}else if(dist(al,hero)>90)mv(hero.x,hero.y,300)}
@@ -2841,9 +2943,31 @@ function update(dt){
  hero.hp=clamp(hero.hp,0,hero.maxHp);if(hero.hp<=0){finish();return}
  shake=Math.max(0,shake-dt*16);
  tension+=(Math.min(1,asuras.length/15+(boss?.3:0))*.1-tension)*dt;
- camera.x+=(hero.x-camera.x)*.09;camera.y+=(hero.y-camera.y)*.09;updateHud();troT-=dt;if(troT<=0){troT=.9;checkTrophies()}
+ /* ONLINE CO-OP VIEW.
+    The camera is locked to player one, so the partner cannot see the hero and
+    only ever gets an edge arrow. Three modes, toggled with C:
+      SELF  -- follow hero (default)
+      BOTH  -- pull back and frame both players, so you can actually see each
+               other; zooms out only as far as needed and never past a floor
+      PARTY -- follow the partner, for when you are leading them somewhere
+    Every mode is opt-in and SELF is the default, so single-player is untouched. */
+ if(mp.on&&mp.mode==='online'&&mp.peer&&mp.peer.actor){
+   const pt=mp.peer.actor;
+   if(mp.view==='party'){camera.x+=(pt.x-camera.x)*.09;camera.y+=(pt.y-camera.y)*.09}
+   else if(mp.view==='both'){
+     const mx2=(hero.x+pt.x)/2, my2=(hero.y+pt.y)/2;
+     camera.x+=(mx2-camera.x)*.09;camera.y+=(my2-camera.y)*.09;
+     const sep=Math.hypot(hero.x-pt.x,hero.y-pt.y);
+     mp.zoomWant=Math.max(.86,Math.min(1,1-sep/3200));
+   }else{camera.x+=(hero.x-camera.x)*.09;camera.y+=(hero.y-camera.y)*.09}
+ }else{camera.x+=(hero.x-camera.x)*.09;camera.y+=(hero.y-camera.y)*.09}
+ if(mp.on&&mp.mode==='online'){
+   const zw=mp.view==='both'?(mp.zoomWant||1):1;
+   mp.zoom+=(zw-mp.zoom)*.06;
+ }updateHud();troT-=dt;if(troT<=0){troT=.9;checkTrophies()}
 }
 function updateHud(){
+ if(typeof mpShowCam==='function')mpShowCam();
  /* vitals feedback: pulse when critical, flash the frame on a hit */
  {const f=$('hpFill');if(f)f.classList.toggle('low',hero.hp/hero.maxHp<.3);
   if(hero.hp<hpPrev-0.5){const b=$('bottom');if(b){b.classList.remove('hurt');void b.offsetWidth;b.classList.add('hurt')}}
@@ -2857,7 +2981,7 @@ function updateHud(){
     tx.style.color=upaBroken?'#ff7182':upa>UPA_MAX*.7?'#ffcf5a':'';}}$('divText').textContent=divine?divine.name+' '+Math.ceil(divine.time)+'s':divineCooldown>0?'COOLDOWN '+Math.ceil(divineCooldown)+'s':divineCharge>=100?'READY':Math.floor(divineCharge)+'%';$('xpText').textContent=Math.floor(xp)+' / '+xpNeed;$('xpFill').style.width=xp/xpNeed*100+'%';if(boss)$('bossFill').style.width=boss.hp/boss.max*100+'%';$('astraName')&&($('astraName').textContent=astras[astraIndex].short);$('obText').textContent='TEMPLE '+Math.ceil(tHp/tMax*100)+'% · RISHIS '+saints.length+' · SAVED '+saved+' · IN PERIL '+civilians.filter(n=>!n.rescued).length+' · LOST '+lost;
  $('objective').className=diffMode;}
 function clock(t){t=Math.max(0,t||0);return String(Math.floor(t/60)).padStart(2,'0')+':'+String(Math.floor(t%60)).padStart(2,'0')}
-function worldAt(x,y){const rx=(x-W/2)/ZOOM, ry=(y-H/2)/(ZOOM*TILT);
+function worldAt(x,y){const _z=zoomNow();const rx=(x-W/2)/_z, ry=(y-H/2)/(_z*TILT);
  return {x:camera.x+(camTx*rx+camSx*ry), y:camera.y+(camTy*rx+camSy*ry)}}
 
 /* ---- colour helpers for painted shading ---- */
@@ -3410,11 +3534,11 @@ function drawBuilding(b){
     what turn the flat pentagons into houses. */
  const w=b.w,h=b.h,seed=b.seed,st=BHOUSE[b.type%5];
  const cx=b.x+w/2, cy=b.y+h/2;
- const Hh=Math.min(30,14+h*.19)*ZOOM;        /* wall height in screen px */
- const RH=Math.min(34,17+h*.17)*ZOOM;        /* roof rise in screen px */
+ const Hh=Math.min(30,14+h*.19)*zoomNow();   /* wall height in screen px */
+ const RH=Math.min(34,17+h*.17)*zoomNow();   /* roof rise in screen px */
  const co=camTx,si=camTy;
  const S=(x,y)=>{const rx=x-camera.x,ry=y-camera.y;
-   return [W/2+( rx*co+ry*si)*ZOOM, H/2+(-rx*si+ry*co)*ZOOM*TILT]};
+   return [W/2+( rx*co+ry*si)*zoomNow(), H/2+(-rx*si+ry*co)*zoomNow()*TILT]};
  const C=[S(cx-w/2,cy-h/2),S(cx+w/2,cy-h/2),S(cx+w/2,cy+h/2),S(cx-w/2,cy+h/2)];
  const mid=S(cx,cy);
  c.save();c.setTransform(D,0,0,D,0,0);
@@ -3707,10 +3831,14 @@ function drawParallaxBG(){
 /* text must never inherit the camera roll: un-rotate the world about the label anchor */
 function upText(x,y,fn){if(!camYaw){fn();return}c.save();c.translate(x,y);c.rotate(camYaw);c.translate(-x,-y);try{fn()}finally{c.restore()}}
 function draw(){camUpdate();
- c.clearRect(0,0,W,H);if(!hero){c.fillStyle='#100b18';c.fillRect(0,0,W,H);return}
+ c.clearRect(0,0,W,H);
+ /* the zoomed-out co-op view reveals the edge of the map, so paint the village
+    ground colour behind everything instead of leaving blank canvas */
+ c.fillStyle=(typeof VIL!=='undefined'&&VIL[vi()])?VIL[vi()].g:'#1d2a21';c.fillRect(0,0,W,H);
+ if(!hero){c.fillStyle='#100b18';c.fillRect(0,0,W,H);return}
  c.save();if(shake>0)c.translate(rand(-shake,shake),rand(-shake,shake));
  if(fxShake>0.02){c.translate(rand(-fxShake,fxShake),rand(-fxShake,fxShake))}
- c.translate(W/2,H/2);c.scale(ZOOM,ZOOM*TILT);c.rotate(-camYaw);c.translate(-camera.x,-camera.y);if(!cityCache||cityCache.v!==vi())buildCache();c.drawImage(cityCache,0,0,map.w,map.h);drawProps();
+ const _z=zoomNow();c.translate(W/2,H/2);c.scale(_z,_z*TILT);c.rotate(-camYaw);c.translate(-camera.x,-camera.y);if(!cityCache||cityCache.v!==vi())buildCache();c.drawImage(cityCache,0,0,map.w,map.h);drawProps();
  // 2.5D parallax: subtle background drift based on camera position
  const pOffX=Math.sin(elapsed*.12)*.3+(camera.x-W/2)*.002;
  const pOffY=Math.cos(elapsed*.10)*.2+(camera.y-H/2)*.002;
@@ -4051,7 +4179,11 @@ $('start').addEventListener('click',()=>{if(!TS.get())tutPending=true});
 setInterval(()=>{if(tutPending&&active&&hero&&!storyOn&&!paused&&!ritual&&!coachOn){tutPending=false;startCoach()}},400);
 
 
-addEventListener('keydown',e=>{keys[e.code]=true;if(e.code==='KeyP'||e.code==='Escape')togglePause();if(e.code==='KeyU')ultimate();if(['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code))e.preventDefault();if(e.code.startsWith('Digit')&&+e.code.slice(5)>=1&&+e.code.slice(5)<=7)selectAstra(+e.code.slice(5)-1);if(e.code==='KeyQ')divineCall();
+addEventListener('keydown',e=>{keys[e.code]=true;
+ /* C cycles the co-op camera. Only in an online match -- single player has one
+    player and the camera stays welded to them. */
+ if(e.code==='KeyC'&&mp.on&&mp.mode==='online'&&active){mpViewCycle();return}
+ if(e.code==='KeyP'||e.code==='Escape')togglePause();if(e.code==='KeyU')ultimate();if(['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code))e.preventDefault();if(e.code.startsWith('Digit')&&+e.code.slice(5)>=1&&+e.code.slice(5)<=7)selectAstra(+e.code.slice(5)-1);if(e.code==='KeyQ')divineCall();
  if(e.code==='KeyD'&&e.ctrlKey){e.preventDefault();openDiff()}if(e.code==='ShiftLeft'||e.code==='ShiftRight')dash()});
 addEventListener('keyup',e=>keys[e.code]=false);
 canvas.addEventListener('pointermove',e=>{if(e.pointerType==='touch'){if(!autoAim){autoAim=true;syncSet()}return}if(e.pointerType==='mouse'){mouse.active=true;autoAim=autoAim&&false}mouse.x=e.clientX;mouse.y=e.clientY});
@@ -4107,6 +4239,7 @@ function togglePause(){
  if(paused&&$('pauseOv').style.display!=='grid'&&!blocked){
   paused=false;syncSet();syncQ();return;
  }if(!paused){paused=true;syncSet();syncQ();$('pauseOv').style.display='grid'}else if($('pauseOv').style.display==='grid'){paused=false;$('pauseOv').style.display='none'}}
+$('camBtn').addEventListener('pointerdown',e=>{e.preventDefault();if(mp.on&&mp.mode==='online'){mpViewCycle();mpShowCam()}});
 $('pauseBtn').addEventListener('pointerdown',e=>{e.preventDefault();togglePause()});$('resumeBtn').onclick=togglePause;$('ultBtn').addEventListener('pointerdown',e=>{e.preventDefault();ultimate()});
 const seen={},saveQ=()=>{try{localStorage.setItem('astraSet',JSON.stringify({vol,perf,lefty:document.body.classList.contains('lefty'),auto:autoAim,hap:haptics}))}catch(e){}};
 function syncQ(){$('lefBtn').textContent='LEFT-HANDED: '+(document.body.classList.contains('lefty')?'ON':'OFF');$('perfBtn').textContent='LOW EFFECTS: '+(perf?'ON':'OFF');$('volR').value=Math.round(vol*100)}

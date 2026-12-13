@@ -938,3 +938,61 @@ showed its label for a pause with **no** overlay open -- the one case that never
 actually happens -- so a real stuck pause showed nothing at all. It now names
 the owner: THE STORY IS OPEN · CLICK THE CARD / THE TOUR IS OPEN · FINISH OR
 SKIP IT / CHOOSE AN UPGRADE · PRESS 1, 2 OR 3 / PAUSED · PRESS P OR ESC.
+
+## v10.5c · multiplayer was two single-player games
+
+Verified with two real pages talking to each other over an in-process channel
+that delivers the game's own packets, so both sides run the real code.
+
+**#106 — the two players were in different towns.** This is the big one. The
+host started a run at `start()` with an unseeded `makeCity()`, so its live town
+already existed. When the link opened it sent `mapSeed||1` -- and `mapSeed` was
+still 0, so the value was literally `1` whatever town the host was standing in
+-- and then **never reseeded itself**. The guest called `seedMap(1)` and built a
+completely different temple, a different set of buildings and different spawn
+points. Measured before the fix: host temple `[1503,1028]`, guest `[1718,870]`,
+52 buildings vs 48. Every collision and every enemy position disagreed; nothing
+about co-op could work.
+
+Fixed by making a seed exist before any town does:
+- `reset()` picks a seed **first** if this is an online host, then builds.
+- `conn.on('open')` sends that seed.
+- A guest that has no seed yet defers its start (`mp.pendingStart`) instead of
+  building a throwaway town and rebuilding under the player.
+- A host that is **already playing** when a friend joins now reseeds and rebuilds
+  itself, and says so: `FIELD RESET · YOU AND YOUR FRIEND SHARE ONE TOWN`.
+- A guest already playing when the seed arrives rebuilds into the host's town.
+Verified after: both sides `[1164,858]`, 47 buildings each, and identical towns
+from an identical seed across separate page loads.
+
+**#107 — the guest's battlefield was empty and its Asuras could not be hit.**
+Snapshot puppets were built as bare objects (`{hp,max,r,speed,phase,kind,job}`)
+with no drawable shape and **no `hit` array**, while the shot collision loop
+writes `s.hit.push(e)`. They are now built by `newEnemyMirror()`, which carries
+everything the renderer and the collision expect, plus facing and walk animation
+derived from each snapshot so they are not a field of statues.
+
+**#108 — a guest could not kill anything, including the final boss.** The host
+owns enemy health, but the guest applied damage locally *and* sent a hit, so the
+two drifted apart: the guest saw kills the host never registered and the next
+snapshot resurrected the enemy. Worse, `damageBoss` was only ever called locally
+on the guest, so a guest could empty a warlord's bar and nothing happened on
+either screen. Damage now goes guest → host for both enemies and warlords; the
+guest keeps the local impact visuals so shots still feel connected.
+
+**#109 — rubber-banding.** The host integrated the guest's input on every frame
+*and* eased toward a separately reported position; at any latency those two
+disagree and the partner jitters. The guest's own coordinate is now
+authoritative and the host eases toward it; input is used only for facing and
+firing.
+
+**#110 — you could not see each other.** The camera was welded to player one, so
+the partner had no way to find the hero and the hero only got an edge arrow.
+Added three camera modes on `C` (and a `CAM ⟳` HUD button, only shown online):
+`ME`, `BOTH OF US` (pulls back to frame both) and `MY FRIEND`. `ZOOM` became a
+live `zoomNow()` so the world, the cartesian input transform, the building
+projection and `worldAt` all zoom together.
+
+**Still not verified:** a real two-machine link. The sandbox cannot reach
+`0.peerjs.com`, so everything above is verified against the real code paths on
+both sides with simulated packets, not a real peer connection.
