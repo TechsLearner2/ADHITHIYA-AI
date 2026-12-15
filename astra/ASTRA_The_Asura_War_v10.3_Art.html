@@ -569,6 +569,9 @@ body.fxoff #fxGrade{display:none}
 .menu-friend{display:flex;align-items:center;gap:12px;width:100%;margin-top:9px;padding:13px 15px;text-align:left;background:#19242a;border:1px solid #658e9270;color:#d3efee;border-radius:3px;cursor:pointer}
 .menu-friend>span:first-child{font-size:22px;color:#a6dfe1}.menu-friend b,.menu-friend small{display:block}.menu-friend b{font-size:10px;letter-spacing:.13em}.menu-friend small{margin-top:4px;color:#a6bec0;font-size:10px}.friend-arrow{margin-left:auto;font-size:20px}
 .menu-friend:hover{background:#24363a;border-color:#a6dfe1}
+#mpOv .mode-chip{background:#1b1424;color:#fff0cf;border:1px solid #aa8c5f}
+#mpOv .mode-chip.on,#mpOv .mode-chip.on:hover{background:linear-gradient(110deg,#f3bd69,#fff0bd);color:#28190f;border-color:#ffe1a2}
+#mpOv .mode-chip:not(.on):hover{color:#fff5dc;border-color:#ffe1a2}
 .menu-secondary{display:flex;flex-wrap:wrap;gap:5px;margin-top:20px}
 #menu .menu-secondary .mbtn2{padding:8px 9px;border-color:#ffffff1c;font-size:9px;letter-spacing:.05em;border-radius:3px}
 #menu .best-tag{text-align:left;margin-top:12px}.menu-footer{justify-content:space-between;border-top:1px solid #ffffff18;padding-top:17px;font-size:8px;letter-spacing:.13em}
@@ -725,7 +728,7 @@ body.fxoff #fxGrade{display:none}
      <button class="diff-chip" data-d="hard" onclick="previewDiff('hard')">HARD</button>
     </div>
     <button class="mbtn menu-play" id="start"><span>ENTER THE BATTLEFIELD</span><span aria-hidden="true">↗</span></button>
-    <button class="menu-friend" id="mpBtn"><span>✧</span><span><b>RACE A FRIEND</b><small>Two players. Two battlefields.</small></span><span class="friend-arrow">→</span></button>
+    <button class="menu-friend" id="mpBtn"><span>✧</span><span><b>PLAY WITH A FRIEND</b><small>Co-op or race online.</small></span><span class="friend-arrow">→</span></button>
     <div class="menu-secondary">
      <button class="mbtn2" id="howBtn">HOW TO PLAY</button>
      <button class="mbtn2" id="recBtn">RECORDS</button>
@@ -740,18 +743,18 @@ body.fxoff #fxGrade{display:none}
 </div>
 <div id="mpOv" class="overlay" style="display:none;z-index:50">
  <div class="panel" style="max-width:640px">
-  <div class="kicker">TWO GUARDIANS · TWO BATTLEFIELDS</div>
-  <h1 style="font-size:clamp(30px,5vw,48px)">RACE A <span>FRIEND</span></h1>
-  <div class="sub" style="margin-bottom:14px">
-   You each fight your own town against your own Asuras. The link carries only your score,
-   so you are never waiting on each other — highest score when the dust settles wins.
+  <div class="kicker">TWO GUARDIANS · ONLINE</div>
+  <h1 style="font-size:clamp(30px,5vw,48px)">PLAY WITH A <span>FRIEND</span></h1>
+  <div class="mode-row" role="group" aria-label="Multiplayer mode">
+   <button class="mode-chip on" id="mpRaceMode" type="button" aria-pressed="true">RACE · TWO WORLDS</button>
+   <button class="mode-chip" id="mpCoopMode" type="button" aria-pressed="false">CO-OP · ONE WORLD</button>
   </div>
+  <div class="sub" id="mpModeInfo" style="margin-bottom:14px">Race in separate towns and compare scores.</div>
 
   <div style="border:1px solid #ffffff22;border-radius:12px;padding:12px">
    <b style="color:#9ce6ff">OVER THE INTERNET</b>
    <div style="opacity:.8;font-size:13px;line-height:1.5;margin:4px 0 8px">
-     Direct peer-to-peer and no sign-in. Pick a room code, tell your friend the same one, done.
-     No codes to trade and nothing to paste back and forth.
+     Direct peer-to-peer and no sign-in. Both players choose the same mode and room code.
    </div>
    <div style="display:flex;gap:8px;align-items:stretch;flex-wrap:wrap">
      <input id="mpRoom" maxlength="6" autocomplete="off" spellcheck="false" placeholder="ROOM CODE"
@@ -1719,6 +1722,7 @@ let mp={on:false,mode:null,role:null,p2:null,peer:null,hpBarT:0,
  /* co-op camera: self (default) / both / party, plus the eased zoom it drives */
  view:'self',zoom:1,zoomWant:1,pendingStart:false};
 let pc=null,dc=null,netT=0,netLog=[],snapT=0,guestSeq=0;
+let mpChoice='race',mpAttempt=0;
 const MP_KEY={left:'KeyJ',right:'KeyL',up:'KeyI',down:'KeyK',fire:'Enter',skill1:'BracketLeft',skill2:'BracketRight'};
 const P1COL={body:'#efe8d6',trim:'#f2c14e'}, P2COL={body:'#ffe3b0',trim:'#e0554c'};
 
@@ -1751,8 +1755,8 @@ function mpCameraRot(dx,dy){
  return[camTx*dx-camTy*dy,camTy*dx+camTx*dy];   // keep "up" as screen-up
 }
 
-function mpMovePlayer(p,mxIn,myIn,dt){
- let [mx,my]=mpCameraRot(mxIn,myIn);
+function mpMovePlayer(p,mxIn,myIn,dt,world){
+ let [mx,my]=world?[mxIn,myIn]:mpCameraRot(mxIn,myIn);
  const l=Math.hypot(mx,my);
  if(l>1){mx/=l;my/=l}
  p.mv=l>.05;
@@ -1784,6 +1788,7 @@ function mpFire(p,astraIdx){
 }
 
 function mpTickP2(dt){
+ if(mp.mode==='online')return; // online partner is advanced in netTick
  const p=mp.p2;if(!p)return;
  p.fire=Math.max(0,p.fire-dt);
  for(let i=0;i<2;i++)p.skillCd[i]=Math.max(0,p.skillCd[i]-dt);
@@ -1826,7 +1831,7 @@ function mpNearestPlayer(x,y){
 function mpHurt(p,dmg){
  if(p.down>0)return;
  p.hp-=dmg;
- if(p.hp<=0){p.down=5;p.hp=0;ring(p.x,p.y,'#ff8b74',60);toast('P2 IS DOWN · REVIVING')}
+ if(p.hp<=0){p.hp=0;if(mp.on&&mp.mode==='online'&&!mp.race&&mp.role==='host'){toast('YOUR FRIEND FELL');finish()}else{p.down=5;ring(p.x,p.y,'#ff8b74',60);toast('P2 IS DOWN · REVIVING')}}
 }
 
 /* ---------------- drawing the second player ---------------- */
@@ -1834,10 +1839,9 @@ function mpDrawPeers(){
  if(!mp.on||mp.race)return;      /* a race has no partner on your field */
  /* player two, when they exist: couch, or the partner's avatar online */
  const list=[];
- if(mp.p2)list.push(mp.p2);
+ if(mp.p2&&mp.mode!=='online')list.push(mp.p2);
  if(mp.mode==='online'&&mp.peer&&mp.peer.actor)list.push(mp.peer.actor);
  for(const p of list){
-   if(p===mp.p2&&mp.mode==='online')continue;
    if(offV(p,120))continue;
    const sc=zScale(p.y);
    c.fillStyle='#00000030';c.beginPath();c.ellipse(p.x,p.y+20,14*sc,5*sc,0,0,TAU);c.fill();
@@ -2043,23 +2047,28 @@ function netReset(){
 function netPlay(){
  const code=roomCode();
  if(!code)return netSay('Type a room code of 4 to 6 letters, and tell your friend the same one');
- mp.on=true;mp.mode='online';mp.role=null;
+ const attempt=++mpAttempt;mp.roomState='';
+ mp.on=true;mp.mode='online';mp.role=null;mp.roomChoice=mpChoice;
  netSay('CONNECTING…');
  loadPeerLib().then(function(){
+  if(attempt!==mpAttempt)return;
   netReset();
-  const wanted='astra-'+code.toLowerCase();
+  const wanted='astra-'+mp.roomChoice+'-'+code.toLowerCase();
   const peer=new window.Peer(wanted,{debug:0});
   mp.pjs=peer;
   let decided=false;
   peer.on('open',function(id){
+   if(attempt!==mpAttempt){peer.destroy();return}
    decided=true;mp.role='host';mp.roomId=id;
    netSay('ROOM '+code+' IS OPEN · WAITING FOR YOUR FRIEND');
    peer.on('connection',function(conn){
+    if(attempt!==mpAttempt||mp.roomState==='linked'){conn.close();return}
     dc=conn;wireDataChannel(conn);
     netSay('FRIEND FOUND · LINKING…');
    });
   });
   peer.on('error',function(err){
+   if(attempt!==mpAttempt)return;
    const type=err&&err.type;
    if(!decided&&(type==='unavailable-id'||type==='unavailable')){
     // that room already exists: we are the second player, so join it
@@ -2073,15 +2082,17 @@ function netPlay(){
     const joiner=new window.Peer(undefined,{debug:0});
     mp.pjs=joiner;
     joiner.on('open',function(){
+     if(attempt!==mpAttempt){joiner.destroy();return}
      netSay('ROOM FOUND · JOINING…');
      const conn=joiner.connect(wanted,{reliable:true});
      dc=conn;wireDataChannel(conn);
     });
     joiner.on('error',function(e2){
+     if(attempt!==mpAttempt)return;
      const t=e2&&e2.type;
      if(t==='peer-unavailable')return netSay('NO ROOM CALLED '+code+' YET · ask your friend to press PLAY first');
      if(t==='network'||t==='server-error'||t==='socket-error'||t==='socket-closed')
-       return netSay('THE MATCHMAKER IS UNREACHABLE · same-screen co-op still works');
+       return netSay('THE MATCHMAKER IS UNREACHABLE · try again later');
      netSay('COULD NOT JOIN · '+(t||'error')+' · try another code');
     });
     setTimeout(function(){
@@ -2092,16 +2103,19 @@ function netPlay(){
     return;
    }
    if(type==='peer-unavailable')return netSay('NO ROOM CALLED '+code+' YET · ask your friend to press PLAY first');
-   if(type==='network'||type==='server-error')return netSay('THE MATCHMAKER IS UNREACHABLE · same-screen co-op still works');
+   if(type==='network'||type==='server-error')return netSay('THE MATCHMAKER IS UNREACHABLE · try again later');
    netSay('CONNECTION PROBLEM · '+(type||'unknown'));
   });
  }).catch(function(e){
+  if(attempt!==mpAttempt)return;
   netSay('COULD NOT START INTERNET PLAY · '+(e&&e.message||e));
  });
 }
 /* a PeerJS DataConnection behaves enough like an RTCDataChannel for the rest
    of this file: it has send/on('data')/on('open'). This adapts it. */
 function wireDataChannel(conn){
+ // Set the mode before any peer data can arrive, not only in the open event.
+ mp.race=(mp.roomChoice||mpChoice)==='race';mp.peer=mp.peer||{};
  const shim={
   get readyState(){return conn.open?'open':(conn._pc&&conn._pc.connectionState==='failed'?'closed':'connecting')},
   send:function(t){try{conn.send(t)}catch(e){}},
@@ -2119,28 +2133,28 @@ function wireDataChannel(conn){
   netSay('LINKED · '+mp.role.toUpperCase());
   toast('FRIEND JOINED THE FIELD');sound(720,.3,'triangle',.06);
   mp.peer=mp.peer||{};
-  /* RACE: no shared world. Each player gets their own town and their own
-     enemies. The link carries score, not state, so there is nothing to agree on
-     except who is ahead. */
-  RACE.reset();
-  mp.race=true;
-  mp.view='self';
-  netSend({k:'hi'});
-  toast('RACE · YOUR OWN BATTLEFIELD · AHEAD WINS');
-  if(!active){
-   try{$('mpOv').style.display='none'}catch(e){}
-   tutPending=false;start();
+  RACE.reset();mp.race=(mp.roomChoice||mpChoice)==='race';mp.view='self';mp.p2=null;
+  if(mp.race){
+   netSend({k:'hi'});toast('RACE · YOUR OWN BATTLEFIELD · AHEAD WINS');
+   $('mpOv').style.display='none';
+   if(!active){tutPending=false;start()}else reset();
    if(coachOn){coachOn=false;const c=$('coach');if(c)c.style.display='none'}
-   paused=false;const pv=$('pauseOv');if(pv)pv.style.display='none';
+   paused=false;$('pauseOv').style.display='none';
+  }else if(mp.role==='host'){
+   // The host chooses the one town before either run is built.
+   mapSeed=((Math.random()*4294967295)>>>0)||1;
+   $('mpOv').style.display='none';
+   if(!active){tutPending=false;start()}else reset();
+   if(coachOn){coachOn=false;$('coach').style.display='none'}
+   paused=false;$('pauseOv').style.display='none';
+   netSend({k:'seed',s:mapSeed});
+   netSay('CO-OP LINKED · SHARED BATTLEFIELD');
   }else{
-   try{$('mpOv').style.display='none'}catch(e){}
-   /* already playing: start a fresh solo run, since a race has to be even */
-   mapSeed=(Math.random()*1e9)>>>0;
-   try{reset();paused=false;const pv=$('pauseOv');if(pv)pv.style.display='none'}catch(e){}
-   toast('NEW FIELD · RACE STARTED · YOU AND YOUR FRIEND HAVE DIFFERENT WORLDS');
+   mp.pendingStart=true;
+   netSay('CO-OP LINKED · WAITING FOR HOST FIELD');
   }
  });
- conn.on('close',function(){netSay('YOUR FRIEND LEFT');dc=null});
+ conn.on('close',function(){if(dc!==shim)return;dc=null;mp.on=false;mp.p2=null;mp.peer=null;mp.roomState='';netSay('YOUR FRIEND LEFT');if(active)toast('YOUR FRIEND LEFT · LINK CLOSED')});
 }
 
 /* kept for the race handshake: a fresh random seed per player, never shared */
@@ -2159,21 +2173,17 @@ function netRecv(m){
       who was not pressing keys was an invisible dot behind the hero. */
    mp.peer.actor=newPlayer(hero.x+90,hero.y,P2COL);
    mp.peer.actor.beacon=2.5;
+   if(mp.role==='host')mp.p2=mp.peer.actor;
    toast('YOUR FRIEND · BLUE MARKER');
  }
  if(m.k==='seed'&&!mp.race&&mp.role==='guest'){
-   seedMap(m.s);
-   /* the seed has arrived: now it is safe to begin, in the right town */
-   if(mp.pendingStart){mp.pendingStart=false;
-     tutPending=false;start();
-     if(coachOn){coachOn=false;const c=$('coach');if(c)c.style.display='none'}
-     paused=false;const pv=$('pauseOv');if(pv)pv.style.display='none';
-     setTimeout(function(){toast('CO-OP ONLINE · YOUR FRIEND IS IN THE FIELD')},400)}
-   else if(active){
-     /* already playing when the seed arrives: rebuild into the host's town */
-     try{reset();paused=false;const pv=$('pauseOv');if(pv)pv.style.display='none'}catch(e){}
-     toast('FIELD SYNCED · YOU ARE IN YOUR FRIEND\'S TOWN');
-   }
+   mapSeed=(m.s>>>0)||1;mp.pendingStart=false;
+   $('mpOv').style.display='none';
+   if(!active){tutPending=false;start()}else reset();
+   if(coachOn){coachOn=false;$('coach').style.display='none'}
+   paused=false;$('pauseOv').style.display='none';
+   netSend({k:'hi'});netSay('CO-OP LINKED · SHARED BATTLEFIELD');
+   return;
  }
  /* --- race packets: score, and nothing else --- */
  if(m.k==='race'){
@@ -2183,12 +2193,12 @@ function netRecv(m){
    return;
  }
  if(m.k==='raceStart'){RACE.reset();mp.race=true;return}
- if(m.k==='in'){ mp.peer.in=m; }
+ if(m.k==='in'&&!mp.race&&mp.role==='host'){mp.peer.in=m;mp.peer.remoteShots=Array.isArray(m.q)?m.q:[];}
  if(m.k==='state'){ if(!mp.race)applySnapshot(m); }
  if(m.k==='over'){if(active){toast('THE LINK ENDS · YOUR FRIEND FELL');setTimeout(()=>finish(),60)}}
  if(m.k==='hit'){                      // guest reported damage on a shared enemy
-   const e=asuras[m.i];if(e)damageAsura(e,m.d);
-   if(m.bi!==undefined&&boss)damageBoss(m.d);
+   const e=Number.isInteger(m.id)?asuras.find(q=>q.netId===m.id):null;if(e&&Number.isFinite(m.d)&&m.d>0)damageAsura(e,Math.min(m.d,10000));
+   if(m.bi!==undefined&&boss&&Number.isFinite(m.d)&&m.d>0){const prev=astraIndex;astraIndex=clamp(m.ai|0,0,astras.length-1);try{damageBoss(Math.min(m.d,10000))}finally{astraIndex=prev}}
  }
 }
 function netSend(o){if(dc&&dc.readyState==='open'){try{dc.send(JSON.stringify(o))}catch(e){}}}
@@ -2205,42 +2215,40 @@ function newEnemyMirror(x,y){
 function applySnapshot(m){
  // guest: adopt the host's enemy state wholesale (puppets with interpolation)
  if(Array.isArray(m.e)){
-   const now=m.t||0;
+   const existing=new Map(asuras.map(e=>[e.netId,e]));
    for(let i=0;i<m.e.length;i++){
      const src=m.e[i];
-     let e=asuras[i];
-     if(!e){e=newEnemyMirror(src[0],src[1]);asuras.push(e)}
-     e.tx=src[0];e.ty=src[1];e.hp=src[2];e.max=src[3]||src[2]||1;
-     if(e.x===undefined){e.x=src[0];e.y=src[1]}
-     e.netSnap=true;
+     let e=existing.get(src[0]);
+     if(!e)e=newEnemyMirror(src[1],src[2]);
+     asuras[i]=e;e.netId=src[0];e.tx=src[1];e.ty=src[2];e.hp=src[3];e.max=src[4]||src[3]||1;
+     if(e.x===undefined){e.x=src[1];e.y=src[2]}
+     e.netSnap=true;e.age=1;e.r=src[5]||13;e.brute=!!src[6];e.archer=!!src[7];e.armor=src[8]?0.5:0;e.bomb=!!src[9];e.heal=!!src[10];e.fly=!!src[11];e.guru=!!src[12];e.kind=src[13]||'Asura Raider';
      /* face the way the puppet is actually travelling, and animate it, so the
         guest's Asuras are not a field of statues */
      const dx=e.tx-(e.px!==undefined?e.px:e.x), dy=e.ty-(e.py!==undefined?e.py:e.y);
      if(Math.hypot(dx,dy)>0.4){e.face=Math.atan2(dy,dx);e.walk=(e.walk||0)+Math.hypot(dx,dy)*.06}
      e.px=e.tx;e.py=e.ty;
    }
-     /* The old code ended this block with
-        if(asuras.length > m.e.length) asuras.length = m.e.length;
-      and m.e is an ARRAY, so m.e.length is a number -- that part was harmless.
-      What was actually wrong is above: puppets were built as bare objects
-      ({hp,max,r,speed,phase,kind,job}), so on the guest they had no drawable
-      art, no `hit` array and no `netSnap` until the next packet. Combined with
-      NETGHOST suppressing spawns, the guest's battlefield was empty. Puppets
-      are now made through newPlayer(), which carries everything the enemy
-      renderer and the shot collision both expect. */
+   asuras.length=m.e.length;
+
  }
- if(m.b===null){boss=null}
+ if(m.b===null){boss=null;$('bossPanel').style.display='none'}
  else if(m.b){
    if(!boss)boss={max:1,hp:1,r:40,x:0,y:0,phase:0,pattern:'ten',ph:0,attack:2,cd:0};
-   boss.x=m.b[0];boss.y=m.b[1];boss.hp=m.b[2];boss.max=m.b[3]||boss.max;boss.pattern=m.b[4]||boss.pattern;
+   boss.x=m.b[0];boss.y=m.b[1];boss.hp=m.b[2];boss.max=m.b[3]||boss.max;boss.pattern=m.b[4]||boss.pattern;boss.name=m.b[5];boss.r=m.b[6]||40;boss.ph=m.b[7]||0;boss.vidya=m.b[8]?vidyaByName(m.b[8]):null;boss.bind=m.b[9]||0;boss.broken=!!m.b[10];$('bossPanel').style.display='block';$('bossName').textContent=boss.name||'WARLORD';
  }
- if(m.w!==undefined&&m.w!==wave){wave=m.w;updateHud()}
+ if(m.w!==undefined)wave=m.w;
+ if(m.tm!==undefined)elapsed=m.tm;if(m.th!==undefined)tHp=m.th;if(m.tx!==undefined)tMax=m.tx;if(m.ts!==undefined)tSh=m.ts;if(m.sx!==undefined)tShMax=m.sx;
+ if(m.sv!==undefined)saved=m.sv;if(m.ls!==undefined)lost=m.ls;if(m.lk!==undefined)lostS=m.lk;if(m.score!==undefined)score=m.score;if(m.kills!==undefined)kills=m.kills;
+ if(Array.isArray(m.civ))civilians=m.civ;if(Array.isArray(m.saints))saints=m.saints;
+ if(mp.peer)mp.peer.remoteShots=Array.isArray(m.q)?m.q:[];
  if(m.h&&mp.peer){                    // the host's hero, drawn as our peer
    const a=mp.peer.actor||(mp.peer.actor=newPlayer(m.h[0],m.h[1],P2COL));
    a.tx=m.h[0];a.ty=m.h[1];a.angle=m.h[2]||0;a.hp=m.h[3];a.maxHp=a.maxHp||140;a.mv=!!m.h[4];
  }
  if(m.p&&mp.role==='guest'){          // host's view of us: authoritative health
    hero.hp=m.p[3];
+   if(m.p[5]>0){hero.x=m.p[0];hero.y=m.p[1]}else if(Math.hypot(hero.x-m.p[0],hero.y-m.p[1])>80){hero.x=m.p[0];hero.y=m.p[1]}
  }
 }
 function netTick(dt){
@@ -2255,31 +2263,34 @@ function netTick(dt){
  if(mp.role==='host'){
    // self-healing: if no avatar exists yet, the packets are still telling us
    // where the guest is, so create it rather than dropping their input
-   if(!mp.peer.actor&&mp.peer.in)mp.peer.actor=newPlayer(hero.x+60,hero.y,P2COL);
+   if(!mp.peer.actor&&mp.peer.in){mp.peer.actor=newPlayer(hero.x+60,hero.y,P2COL);mp.p2=mp.peer.actor}
    // the guest's own avatar, driven by packets they send us
    const a=mp.peer.actor;
    if(a){
-     if(mp.peer.in){
-       mpMovePlayer(a,mp.peer.in.dx||0,mp.peer.in.dy||0,dt);
+     a.fire=Math.max(0,a.fire-dt);
+     if(a.down>0){a.down-=dt;if(a.down<=0){a.hp=a.maxHp*.5;a.x=map.temple.x;a.y=map.temple.y+60}}
+     if(mp.peer.in&&a.down<=0){
+       mpMovePlayer(a,mp.peer.in.dx||0,mp.peer.in.dy||0,dt,true);
        if(mp.peer.in.a!==undefined)a.angle=mp.peer.in.a;
        a.mv=Math.hypot(mp.peer.in.dx||0,mp.peer.in.dy||0)>.05;
-       if(mp.peer.in.f)mpFire(a,1);
-     }else{
-       const [dx,dy]=mpCameraRot(hero.x-a.x,hero.y-a.y);
-       mpMovePlayer(a,dx/Math.max(1,Math.hypot(dx,dy)),dy/Math.max(1,Math.hypot(dx,dy)),dt);
+       // The guest draws its own shots and reports hits; don't apply them twice.
      }
    }
    if(netT>.08){netT=0;netSend({k:'state',t:elapsed,
-     e:asuras.slice(0,60).map(e=>[Math.round(e.x),Math.round(e.y),Math.round(e.hp),e.max|0]),
-     b:boss?[Math.round(boss.x),Math.round(boss.y),Math.round(boss.hp),boss.max|0,boss.pattern]:null,
-     w:wave,
+     e:asuras.map(e=>[e.netId||(e.netId=++guestSeq),Math.round(e.x),Math.round(e.y),Math.round(e.hp),e.max|0,e.r||13,e.brute?1:0,e.archer?1:0,e.armor?1:0,e.bomb?1:0,e.heal?1:0,e.fly?1:0,e.guru?1:0,e.kind||'Asura Raider']),
+     b:boss?[Math.round(boss.x),Math.round(boss.y),Math.round(boss.hp),boss.max|0,boss.pattern,boss.name,boss.r,boss.ph,boss.vidya?boss.vidya.n:null,boss.bind||0,!!boss.broken]:null,
+     q:shots.slice(0,35).map(s=>[Math.round(s.x),Math.round(s.y),s.color||'#ffd27b']),
+     w:wave, tm:elapsed, th:tHp, tx:tMax, ts:tSh, sx:tShMax, sv:saved, ls:lost, lk:lostS, score:score, kills:kills,
+     civ:civilians.map(n=>({x:n.x,y:n.y,type:n.type,seed:n.seed,rescued:!!n.rescued,dead:!!n.dead,sold:!!n.sold,tr:n.tr||0,ast:n.ast,fl:!!n.fl,fa:n.fa||0,hp:n.hp,max:n.max})),
+     saints:saints.map(n=>({x:n.x,y:n.y,hp:n.hp,max:n.max,seed:n.seed})),
      h:[Math.round(hero.x),Math.round(hero.y),+hero.angle.toFixed(2),Math.round(hero.hp),hero.mv?1:0],
-     p:a?[Math.round(a.x),Math.round(a.y),+a.angle.toFixed(2),Math.round(a.hp),a.mv?1:0]:null})}
+     p:a?[Math.round(a.x),Math.round(a.y),+a.angle.toFixed(2),Math.round(a.hp),a.mv?1:0,a.down||0]:null})}
  }else{
    if(netT>.05){netT=0;
-     netSend({k:'in',dx:(keys.KeyD?1:0)-(keys.KeyA?1:0)+(keys.ArrowRight?1:0)-(keys.ArrowLeft?1:0),
-       dy:(keys.KeyS?1:0)-(keys.KeyW?1:0)+(keys.ArrowDown?1:0)-(keys.ArrowUp?1:0),
-       a:+hero.angle.toFixed(2),f:(mouse.down||keys.Space)?1:0});
+     const mx=(keys.KeyD?1:0)-(keys.KeyA?1:0)+(keys.ArrowRight?1:0)-(keys.ArrowLeft?1:0)+move.x;
+     const my=(keys.KeyS?1:0)-(keys.KeyW?1:0)+(keys.ArrowDown?1:0)-(keys.ArrowUp?1:0)+move.y;
+     const world=mpCameraRot(mx,my);
+     netSend({k:'in',dx:world[0],dy:world[1],a:+hero.angle.toFixed(2),q:shots.slice(0,35).map(s=>[Math.round(s.x),Math.round(s.y),s.color||'#ffd27b'])});
    }
    // smooth puppets toward the last snapshot
    const k=Math.min(1,dt*7);
@@ -2497,19 +2508,11 @@ function reset(){
  if(typeof RACE!=='undefined'&&RACE){RACE.myDone=false;RACE.me=null}
  {const rb=$('raceBox');if(rb)rb.style.display='none'}
  runBosses=0;runSlain=[];rushCd=0;combo=0;comboT=0;try{mode=localStorage.getItem('astraMode')||mode}catch(e){}applyMode();astras.forEach((a,i)=>{a.damage=BASE[i].d;a.rate=BASE[i].r});gods.forEach((g,i)=>g.duration=GD[i]);BN={};lastOffer=[];
- /* ONE SEED, CHOSEN BY THE HOST, BEFORE ANY TOWN EXISTS.
-    The host used to build an unseeded town at start, then send the guest a seed
-    (mapSeed||1, which was 1), and never reseed itself -- so the two screens
-    built different temples, different buildings and different spawn points.
-    Every collision and enemy position then disagreed. The host now picks its
-    seed before it builds anything, and both sides build from that number. */
- /* A race gives each player their OWN town, generated fresh: two players in the
-    same town would not be separate scenes. Shared mode is gone, so nothing here
-    needs to agree with the other machine any more. */
+ /* Race players make independent maps; co-op players build from the host seed. */
  if(mp.race){
    mapSeed=(Math.random()*1e9)>>>0;
    seedMap(mapSeed);
- }else makeCity();
+ }else if(mp.on&&mp.mode==='online'&&!mp.race&&mapSeed)seedMap(mapSeed);else makeCity();
  hero={x:map.temple.x,y:map.temple.y+70,r:15,hp:140,maxHp:140,speed:305,angle:-Math.PI/2,fire:0,dashCd:0,power:1,rate:1,range:650,level:1,shield:0,healAura:0};
  upa=0;upaT=0;upaBroken=false;upaSeen=false;upaHot=false;
  const hpLow=$('hpLow');if(hpLow)hpLow.style.opacity='0';
@@ -2728,7 +2731,7 @@ function fire(){
  boss&&bossWarded(boss)&&pratyastraCheck(boss);
  hero.fire=a.rate/(hero.rate*(divine&&divine.effect==='surya'?1.4:1));ring(hero.x+Math.cos(ang)*28,hero.y+Math.sin(ang)*28,a.color,22);sound(a.kind==='lightning'?740:a.kind==='fire'?260:500,.07,a.kind==='fire'?'sawtooth':'triangle',.025);
 }
-function damageAsura(e,dmg){if(!e||!asuras.includes(e))return;if(hero.crit&&Math.random()<hero.crit){dmg*=2.5;texts.length<40&&texts.push({x:e.x,y:e.y-34,t:'CRIT',life:.6})}if(e.armor)dmg*=1-e.armor;e.hp-=dmg;e.hit=.2;
+function damageAsura(e,dmg){if(!e||!asuras.includes(e))return;if(mp.on&&mp.mode==='online'&&mp.role==='guest'&&!mp.race){if(e.netId)netSend({k:'hit',id:e.netId,d:dmg});return}if(hero.crit&&Math.random()<hero.crit){dmg*=2.5;texts.length<40&&texts.push({x:e.x,y:e.y-34,t:'CRIT',life:.6})}if(e.armor)dmg*=1-e.armor;e.hp-=dmg;e.hit=.2;
  if(dmg>=3){fxShake=Math.max(fxShake,Math.min(2.4,dmg*.12));fxSparks.push({x:e.x,y:e.y-14,n:1+Math.min(4,dmg|0),t:.22})}if(dmg>=2&&hitStopCd<=0){hitStop=Math.min(.05,hitStop+.03);hitStopCd=.13}texts.length<40&&texts.push({x:e.x+rand(-8,8),y:e.y-20,t:Math.max(1,Math.round(dmg)),life:.7});burst(e.x,e.y,e.brute?'#ff9a66':'#ffbd89',4,90);if(e.hp<=0){ghosts.push({x:e.x,y:e.y,a:Math.atan2(hero.y-e.y,hero.x-e.x),b:e.brute,life:.35});asuras.splice(asuras.indexOf(e),1);kills++;combo++;comboT=3.2;shake=Math.min(9,shake+2.2);score+=(e.brute?40:e.archer?30:20)*Math.min(6,1+combo*.1);xp+=hero.xpMul||1;if(hero.leech)hero.hp=Math.min(hero.maxHp,hero.hp+hero.leech);if(Math.random()<(e.brute?.3:.06))pickups.push({x:e.x,y:e.y,life:15});divineCharge=Math.min(100,divineCharge+2.5);burst(e.x,e.y,'#ffb66e',16);if(xp>=xpNeed){xp-=xpNeed;levelUp()}}}
 
 
@@ -2860,6 +2863,7 @@ function bossBanter(b){if(!b||!BOSS_BANTER[b.name])return;
  if(b.hp<b.max*.33&&!bossBanned[b.name+'b2']){bossBanned[b.name+'b2']=1;toast(b.name+': \"'+BOSS_BANTER[b.name][1]+'\"')}}
 function damageBoss(dmg){
  if(!boss)return;
+ if(mp.on&&mp.mode==='online'&&mp.role==='guest'&&!mp.race){netSend({k:'hit',bi:1,d:dmg,ai:astraIndex});return}
  // the ward: while the warlord's astra stands, the codex's counter is the only way through
  if(bossWarded(boss)){
   if(!boss.reported){boss.reported=true;
@@ -2981,11 +2985,11 @@ function update(dt){
  if(mouse.down||keys.Space||tg||Math.hypot(aim.x,aim.y)>.25)fire();
  mpTickP2(dt);netTick(dt);if(typeof pauseHud==='function')pauseHud();
  spawn-=dt;if(spawn<=0&&!NETGHOST){if(mode!=='rush'){const cnt=Math.min(2+Math.floor(wave*.5*diffMul),Math.floor(7*diffMul));for(let i=0;i<cnt;i++)spawnAsura()}spawn=Math.max(.34,1.15-wave*.055)/diffMul}
- let nextWave=1+Math.floor(elapsed/modeWaveRate);if(nextWave>wave){wave=nextWave;toast('ASURA LEGION · WAVE '+wave);if((wave-1)%4===0){const V=VIL[vi()];toast(V.n+' · '+V.s);story('v'+(vi()%5));$('obText').textContent=V.n+' · '+V.s;ring(hero.x,hero.y,V.t,520);shake=8}ring(hero.x,hero.y,'#ffe1a0',420);sound(240,.3,'sine',.04);waveCue();spawnCitizens(false);if(wave>=4&&wave%3===1&&saints.length&&!asuras.some(e=>e.guru))spawnGuru();if(wave%2===0)spawnSaint();
+ let nextWave=1+Math.floor(elapsed/modeWaveRate);if(nextWave>wave){wave=nextWave;toast('ASURA LEGION · WAVE '+wave);if((wave-1)%4===0){const V=VIL[vi()];toast(V.n+' · '+V.s);story('v'+(vi()%5));$('obText').textContent=V.n+' · '+V.s;ring(hero.x,hero.y,V.t,520);shake=8}ring(hero.x,hero.y,'#ffe1a0',420);sound(240,.3,'sine',.04);waveCue();if(!NETGHOST)spawnCitizens(false);if(!NETGHOST&&wave>=4&&wave%3===1&&saints.length&&!asuras.some(e=>e.guru))spawnGuru();if(!NETGHOST&&wave%2===0)spawnSaint();
   // mode cadence: ENDLESS puts a warlord on every wave, STORY every other wave,
   // BOSS RUSH has no waves at all (handled below) so the player only ever duels warlords
-  if(!boss&&(mode==='endless'||(mode==='story'&&wave%2===0)))spawnBoss()}
- if(mode==='rush'){rushCd=(rushCd||0)-dt;
+  if(!NETGHOST&&!boss&&(mode==='endless'||(mode==='story'&&wave%2===0)))spawnBoss()}
+ if(mode==='rush'&&!NETGHOST){rushCd=(rushCd||0)-dt;
   if(!boss&&rushCd<=0){rushCd=2.6;spawnBoss()} }
  for(const e of (NETGHOST?[]:[...asuras])){if(e.guru){guruTick(e,dt);continue}const _tgt=mpNearestPlayer(e.x,e.y);let dx=_tgt.x-e.x,dy=_tgt.y-e.y,d=Math.hypot(dx,dy)||1,s=e.speed*(e.slow>0?.48:1);let dir=e.archer?(d>300?1:d<220?-1:0):1;e.tt=(e.tt||0)-dt;if(e.tt<=0){e.tt=.4;pickTarget(e);if(e.fly&&saints.length){let b=null,bd=1e9;for(const s of saints){const q=dist(e,s);if(q<bd){bd=q;b=s}}if(b)e.T=b}}if(e.T&&(e.T.dead||e.T.rescued||(e.T.hp!==undefined&&e.T.hp<=0)))e.T=null;const T=e.T;if(T){const mx=T.x-e.x,my=T.y-e.y,md=Math.hypot(mx,my)||1;if(md>(T===map.temple?(tSh>0&&!e.fly?210+e.r:150):26)){e.x+=mx/md*s*dt;e.y+=my/md*s*dt}else raidHit(e,T,dt)}else{e.x+=dx/d*s*dt*dir;e.y+=dy/d*s*dt*dir}if(e.archer){e.cd-=dt;if(e.cd<=0&&d<540){e.cd=2.2;shots.push({x:e.x,y:e.y,vx:dx/d*230,vy:dy/d*230,r:6,life:2.6,damage:7,color:'#d29bff',kind:'enemy',hit:[]})}}if(e.bomb){const dh=dist(e,hero),dtp=dist(e,map.temple);if(dh<e.r+hero.r+14||(T===map.temple&&dtp<(tSh>0?218:165))){ring(e.x,e.y,'#ff8a3a',90);burst(e.x,e.y,'#ff8a3a',20,260);shake=Math.max(shake,6);if(dh<90&&invuln<=0)hero.hp-=22;if(dtp<260){if(tSh>0)tSh=Math.max(0,tSh-30);else tHp-=30;tAtk=1}e.bomb=0;damageAsura(e,9999);continue}}
  if(e.heal){for(const q of asuras)if(q!==e&&dist(q,e)<160&&q.hp<q.max)q.hp=Math.min(q.max,q.hp+4*dt);if(Math.random()<dt*2)burst(e.x,e.y-12,'#7dffa8',1,30)}
@@ -3000,15 +3004,15 @@ function update(dt){
    out of sync immediately: it sees kills the host never registered, and the
    next snapshot resurrects the enemy. The guest reports the hit and lets the
    host's snapshot be the truth, while still drawing the impact locally. */
-if(mp.on&&mp.mode==='online'&&mp.role==='guest'){
- netSend({k:'hit',i:asuras.indexOf(e),d:s.damage});
+if(mp.on&&mp.mode==='online'&&mp.role==='guest'&&!mp.race){
+ netSend({k:'hit',id:e.netId,d:s.damage});
  burst(e.x,e.y,e.brute?'#ff9a66':'#ffbd89',4,90);
  texts.length<40&&texts.push({x:e.x+rand(-8,8),y:e.y-20,t:Math.max(1,Math.round(s.damage)),life:.7});
 }else damageAsura(e,s.damage);if(s.kind==='water')e.slow=hero.waterTime||2;if(s.pierce>0)s.pierce--;else{s.life=0;castAstra(s);break}}if(boss&&s.life>0&&dist(s,boss)<s.r+boss.r){
 const bd=s.damage*(s.kind==='cosmic'?1.8:s.kind==='narayana'?2.2:1);
 /* a warlord's health belongs to the host too: the guest could empty its bar
    and nothing happened on either screen */
-if(mp.on&&mp.mode==='online'&&mp.role==='guest'){netSend({k:'hit',bi:1,d:bd});burst(boss.x,boss.y,'#ffbd89',6,120)}
+if(mp.on&&mp.mode==='online'&&mp.role==='guest'&&!mp.race){netSend({k:'hit',bi:1,d:bd,ai:astraIndex});burst(boss.x,boss.y,'#ffbd89',6,120)}
 else damageBoss(bd);
 s.life=0;if(s.kind==='cosmic')castAstra(s)}}if(s.life<=0)shots.splice(shots.indexOf(s),1)}
  for(const al of [...allies]){al.t-=dt;al.cd-=dt;const px=al.x,py=al.y;let tg=null,m=1e9,bs=1e9;for(const e of asuras){const q=dist(al,e),sc=q*(e.archer?.7:e.brute?.85:1);if(sc<bs){bs=sc;m=q;tg=e}}if(boss&&(!tg||dist(al,boss)<m+150)){tg=boss;m=dist(al,boss)}
@@ -3028,7 +3032,7 @@ s.life=0;if(s.kind==='cosmic')castAstra(s)}}if(s.life<=0)shots.splice(shots.inde
  if(divine?.effect==='surya'){divine.tk=(divine.tk||0)+dt;if(divine.tk>=.33){divine.tk=0;for(const e of [...asuras])if(dist(e,hero)<430){damageAsura(e,3);e.slow=Math.max(e.slow,.5)}if(boss&&dist(boss,hero)<430+boss.r)damageBoss(3)}}
  if(divine?.effect==='shield'&&Math.random()<dt*2)burst(hero.x+rand(-30,30),hero.y+rand(-30,30),'#9ce6ff',2,40);
  if(dist(hero,map.temple)<map.temple.r){hero.hp=Math.min(hero.maxHp,hero.hp+(3+saved*.15)*dt)}
- citizens(dt);saintsTick(dt);
+ if(!NETGHOST){citizens(dt);saintsTick(dt)}
  for(const p of [...pickups]){p.life-=dt;let d=dist(p,hero)||1;if(d<130+saints.length*220){const sp=320+saints.length*70;p.x+=(hero.x-p.x)/d*sp*dt;p.y+=(hero.y-p.y)/d*sp*dt;if(d>=130&&Math.random()<.3)burst(p.x,p.y,'#ffe28a',1,20)}if(d<hero.r+12){hero.hp=Math.min(hero.maxHp,hero.hp+18);divineCharge=Math.min(100,divineCharge+3);burst(p.x,p.y,'#9affd2',14,150);texts.push({x:hero.x,y:hero.y-30,t:'+18',life:.8,c:'#9affd2'});sound(980,.1,'sine',.03);p.life=0}if(p.life<=0)pickups.splice(pickups.indexOf(p),1)}
  for(const t of [...texts]){t.y-=40*dt;t.life-=dt;if(t.life<=0)texts.splice(texts.indexOf(t),1)}
  if(comboT>0){comboT-=dt;if(comboT<=0)combo=0}flash=Math.max(0,flash-dt*1.2);if(hero.hp<hero.maxHp*.3)flash=Math.max(flash,.12+.1*Math.sin(elapsed*8));if(elapsed>10&&!helpFaded){helpFaded=true;const h=$('help');if(h)h.classList.add('fade')}if(!$('hpLow')){const w=document.createElement('div');w.id='hpLow';w.textContent='LOW VITALITY';document.body.appendChild(w)}$('hpLow').style.opacity=(hero.hp<hero.maxHp*.3)?(0.55+0.35*Math.sin(elapsed*9)).toFixed(2):'0';if(!$('combo')){const q=document.createElement('div');q.id='combo';document.body.appendChild(q)}{const q=$('combo');if(combo>2){q.innerHTML='<b>'+combo+'</b>CHAIN';q.style.opacity=String(Math.min(1,comboT/1.6))}else q.style.opacity='0'}vibT-=dt;if(hero.hp<hpPrev-.05){flash=Math.min(.45,flash+.2);if(vibT<=0&&haptics&&navigator.vibrate){navigator.vibrate(20);vibT=.35}}hpPrev=hero.hp;
@@ -3280,7 +3284,7 @@ function citizens(dt){for(const n of civilians){if(n.dead)continue;
  if(!n.rescued){let m=null,md=140;for(const e of asuras){const d=dist(e,n);if(d<md){md=d;m=e}}
   if(m){const a=Math.atan2(n.y-m.y,n.x-m.x);n.x=clamp(n.x+Math.cos(a)*72*dt,30,map.w-30);n.y=clamp(n.y+Math.sin(a)*72*dt,30,map.h-30);n.fl=true}else n.fl=false;
   if(m&&md<22){n.dead=true;lost++;divineCharge=Math.max(0,divineCharge-12);burst(n.x,n.y,'#ff7a7a',14);toast('A CITIZEN HAS FALLEN');sound(150,.3,'sawtooth',.04)}
-  else if(dist(hero,n)<45||allies.some(q=>q.mode==='clone'&&dist(q,n)<48)||civilians.some(q=>q.sold&&!q.dead&&dist(q,n)<42)){n.rescued=true;saved++;score+=100;divineCharge=Math.min(100,divineCharge+18);hero.hp=Math.min(hero.maxHp,hero.hp+6);
+  else if(dist(hero,n)<45||(mp.on&&!mp.race&&mp.role==='host'&&mp.p2&&dist(mp.p2,n)<45)||allies.some(q=>q.mode==='clone'&&dist(q,n)<48)||civilians.some(q=>q.sold&&!q.dead&&dist(q,n)<42)){n.rescued=true;saved++;score+=100;divineCharge=Math.min(100,divineCharge+18);hero.hp=Math.min(hero.maxHp,hero.hp+6);
  const cvi=n.seed%CIT_VOICE.length;
  if(A.vo&&Math.random()<.4)speak(CIT_VOICE[cvi]);
  n.tx=map.temple.x+rand(-130,130);n.ty=map.temple.y+rand(-100,130);burst(n.x,n.y,'#ffe0a0',18);ring(n.x,n.y,'#7dffc8',70);toast(saved%5===0?'THE CITIZENS BLESS YOU · NEW BOON':'CITIZEN ESCORTED · +100');if(saved%5===0)setTimeout(()=>{if(active&&!paused&&!ritual)levelUp()},1100)}}
@@ -3963,6 +3967,8 @@ function draw(){camUpdate();
  for(const s of shots){const sh=sprite(s.kind,s.color),sz=(s.kind==='ally'?Math.max(26,s.r*5.2):Math.max(40,s.r*7))*(s.kind==='cosmic'?1.5:1)*(s.rm||1),fr=((elapsed*14+s.x*.02)|0)&7;
   if(!(perf||lite)&&s.tr&&shots.length<=24){c.globalAlpha=.35;c.fillStyle=s.color;for(let i=0;i<s.tr.length;i+=2){const f=i/s.tr.length;c.beginPath();c.arc(s.tr[i].x,s.tr[i].y,s.r*f*.8,0,TAU);c.fill()}c.globalAlpha=1}
   c.save();c.translate(s.x,s.y);c.rotate(Math.atan2(s.vy,s.vx));c.globalCompositeOperation='lighter';c.drawImage(sh,fr*64,0,64,64,-sz/2,-sz/2,sz,sz);c.restore()}
+ // Render the other player's shots without adding them to local damage simulation.
+ if(mp.on&&!mp.race&&mp.peer&&mp.peer.remoteShots){c.save();for(const q of mp.peer.remoteShots.slice(0,35)){if(!Array.isArray(q)||!Number.isFinite(q[0])||!Number.isFinite(q[1]))continue;c.fillStyle=typeof q[2]==='string'?q[2]:'#ffd27b';c.beginPath();c.arc(q[0],q[1],5,0,TAU);c.fill()}c.restore()}
  for(const p of effects){c.save();c.globalAlpha=clamp(p.life/p.max,0,1);c.fillStyle=p.color;c.beginPath();c.arc(p.x,p.y,p.r,0,TAU);c.fill();c.restore()}
  for(const g of ghosts){c.globalAlpha=g.life/.35;drawHuman(g.x,g.y,g.a,(g.b?1.35:1)*g.life/.35,g.b?'#6e3447':'#793c51',g.b?'#ffb06f':'#d17a70','asura',0)}c.globalAlpha=1;
  for(const g of rings){let k=1-g.life/g.max;c.save();c.globalAlpha=1-k;c.strokeStyle=g.color;c.lineWidth=4*(1-k)+1;c.beginPath();c.arc(g.x,g.y,g.r*k,0,TAU);c.stroke();c.restore()}
@@ -4354,7 +4360,7 @@ $('pauseMainMenu').onclick=function(){
  if(raf){cancelAnimationFrame(raf);raf=0}
  try{if(dc)dc.close()}catch(e){}dc=null;
  try{if(mp.pjs)mp.pjs.destroy()}catch(e){}
- mp.pjs=null;mp.on=false;mp.race=false;mp.peer=null;mp.roomState='';
+ mp.pjs=null;mp.on=false;mp.race=false;mp.peer=null;mp.p2=null;mp.roomState='';
  ['pauseOv','hud','mobile','ultBtn','camBtn','pausedTag','bossPanel','divineNotice'].forEach(id=>{const el=$(id);if(el)el.style.display='none'});
  $('menu').style.display='grid';
  if(!document.getElementById('menuBgCanvas')){const cv=document.createElement('canvas');cv.id='menuBgCanvas';$('menu').prepend(cv)}
@@ -4658,8 +4664,16 @@ function openRec(){
  if(hist.length)$('histList').innerHTML+='<div style="margin-top:8px;opacity:.75">'+hist.slice(-8).reverse().map(function(h){return '<div>'+h.k+' · wave '+h.w+'</div>'}).join('')+'</div>';
  $('records').style.display='grid';
 }
-$('mpBtn').onclick=function(){$('mpOv').style.display='grid';netSay('Choose same-screen or internet play')};
-$('mpClose').onclick=function(){$('mpOv').style.display='none'};
+function chooseMultiplayer(which){
+ mpAttempt++;
+ if(mp.pjs&&mp.roomState!=='linked'){try{mp.pjs.destroy()}catch(e){}mp.pjs=null;dc=null;mp.on=false;netSay('Choose a room code and press PLAY')}
+ mpChoice=which;const race=which==='race';
+ for(const [id,on] of [['mpRaceMode',race],['mpCoopMode',!race]]){const b=$(id);b.classList.toggle('on',on);b.setAttribute('aria-pressed',String(on))}
+ $('mpModeInfo').textContent=race?'Race in separate towns and compare scores.':'Fight together in the same town. Co-op is experimental; the host runs the shared battle.';
+}
+$('mpRaceMode').onclick=()=>chooseMultiplayer('race');$('mpCoopMode').onclick=()=>chooseMultiplayer('coop');
+$('mpBtn').onclick=function(){$('mpOv').style.display='grid';netSay('Choose a mode and enter the same room code')};
+$('mpClose').onclick=function(){if(mp.roomState!=='linked'){mpAttempt++;try{if(mp.pjs)mp.pjs.destroy()}catch(e){}mp.pjs=null;dc=null;mp.on=false;mp.peer=null;mp.p2=null;mp.roomChoice=null}$('mpOv').style.display='none'};
 $('mpHost').onclick=netPlay;          // ① open or join the room
 $('mpGuest').onclick=netPlay;         // ② same action: the code decides the role
 $('mpUse').onclick=netPlay;

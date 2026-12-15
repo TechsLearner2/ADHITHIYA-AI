@@ -1058,3 +1058,18 @@ player instead of announcing a winner against a missing or unfinished score.
 A two-page simulated-channel regression checked separate seeds, bidirectional
 scores and kill counts, the waiting state, and the correct result on both sides.
 This does not verify the PeerJS signalling server or a real network connection.
+
+## Online mode choice: race and experimental co-op
+
+The multiplayer menu now offers race (independent maps) and experimental co-op
+(host-seeded shared map). The two modes use different room namespaces, so both
+players must pick the same mode and code. The host owns enemy/boss damage and
+shares town seed, player positions, enemy types and health, temple state,
+citizens, rishis, score, and visual projectile positions. Guest hits identify
+enemies by stable ID; guest-side race damage remains local.
+
+Two simulated peers were checked for matching towns, player movement, host world
+snapshots, guest damage, enemy removal, and the race score/result flow. A frame
+was rendered to verify the partner is visible. **This is not a real PeerJS
+internet test.** Co-op is experimental: some effects and pickups remain local,
+and full two-device reliability has not been verified.
