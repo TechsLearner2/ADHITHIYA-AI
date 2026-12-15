@@ -1917,7 +1917,12 @@ function showRaceResult(){
  const box=$('raceBox'), body=$('raceBody');
  if(!box||!body)return;
  const me=RACE.me||{score:score|0,wave:wave|0,kills:kills|0};
- const them=RACE.them||{score:0,wave:0,kills:0};
+ if(!RACE.themDone||!RACE.them){
+   body.textContent='Your battle is over. Waiting for your friend to finish…';
+   box.style.display='block';
+   return;
+ }
+ const them=RACE.them;
  const win=me.score>them.score, tie=me.score===them.score;
  body.innerHTML=
    '<div style="font-size:16px;font-weight:800;color:'+(win?'#8affc0':tie?'#ffe9a8':'#ff9a8a')+';letter-spacing:.06em">'+
@@ -2054,7 +2059,7 @@ function netPlay(){
     mp.pjs=joiner;
     joiner.on('open',function(){
      netSay('ROOM FOUND · JOINING…');
-     const conn=joiner.connect(wanted,{reliable:false});
+     const conn=joiner.connect(wanted,{reliable:true});
      dc=conn;wireDataChannel(conn);
     });
     joiner.on('error',function(e2){
@@ -2141,7 +2146,7 @@ function netRecv(m){
    mp.peer.actor.beacon=2.5;
    toast('YOUR FRIEND · BLUE MARKER');
  }
- if(m.k==='seed'&&mp.role==='guest'){
+ if(m.k==='seed'&&!mp.race&&mp.role==='guest'){
    seedMap(m.s);
    /* the seed has arrived: now it is safe to begin, in the right town */
    if(mp.pendingStart){mp.pendingStart=false;
@@ -2157,7 +2162,7 @@ function netRecv(m){
  }
  /* --- race packets: score, and nothing else --- */
  if(m.k==='race'){
-   RACE.them={score:m.s|0,wave:m.w|0,kills:m.k|0,done:!!m.done};
+   RACE.them={score:m.s|0,wave:m.w|0,kills:m.kills|0,done:!!m.done};
    RACE.themDone=!!m.done;
    if(RACE.myDone&&RACE.themDone)showRaceResult();
    return;
@@ -2229,7 +2234,7 @@ function netTick(dt){
  /* ---- RACE: the only shared state is the scoreline ---- */
  if(mp.race){
    RACE.me={score:score|0,wave:wave|0,kills:kills|0,done:!active};
-   if(netT>.2){netT=0;netSend({k:'race',s:score|0,w:wave|0,k:kills|0,done:!active?1:0})}
+   if(netT>.2){netT=0;netSend({k:'race',s:score|0,w:wave|0,kills:kills|0,done:!active?1:0})}
    return;                          /* no snapshots, no enemy sync, no partners */
  }
  if(mp.role==='host'){
@@ -3989,7 +3994,7 @@ function finish(){active=false;
      /* in a race, finishing is a result, not a disconnect: send the final score
         and let the other side stay in their world */
      RACE.myDone=true;RACE.me={score:score|0,wave:wave|0,kills:kills|0,done:true};
-     netSend({k:'race',s:score|0,w:wave|0,k:kills|0,done:1});
+     netSend({k:'race',s:score|0,w:wave|0,kills:kills|0,done:1});
      setTimeout(showRaceResult,120);
    }else netSend({k:'over',by:mp.role});
  }$('ultBtn').style.display='none';$('end').style.display='grid';$('endWave').textContent=wave;$('endKills').textContent=kills;$('endTime').textContent=clock(elapsed);let best=ACCT.data.best||0;if(score>best){best=score;ACCT.mutate(function(d){if(score>d.best)d.best=score})}

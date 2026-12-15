@@ -1046,3 +1046,15 @@ the panel is now one column per player on one line, with the delta underneath.
 **What the race shows:** a live `YOU / FRIEND` score panel bottom-left with
 ahead/behind and both waves, and a result panel on the end screen once both
 sides have finished, naming the winner.
+
+## Race packet correction
+
+The previous race test did not verify score delivery: its packet used `k` for
+both the message type and the kill count, overwriting the type. Scores never
+reached the other player. Use a separate `kills` field and request a reliable
+data connection for final results. The end screen now waits for the other
+player instead of announcing a winner against a missing or unfinished score.
+
+A two-page simulated-channel regression checked separate seeds, bidirectional
+scores and kill counts, the waiting state, and the correct result on both sides.
+This does not verify the PeerJS signalling server or a real network connection.
