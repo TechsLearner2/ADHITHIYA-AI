@@ -546,6 +546,36 @@ body.fxoff #fxGrade{display:none}
 @keyframes bshaft{0%{transform:translateX(-40px) skewX(-4deg);opacity:.5}100%{transform:translateX(40px) skewX(6deg);opacity:1}}
 @keyframes bsp{0%{transform:translate(0,0);opacity:0}20%{opacity:1}100%{transform:translate(60px,-90px);opacity:0}}
 
+
+/* Start screen: compact controls, with the world visible beyond the panel. */
+#menu{padding:clamp(12px,3vw,42px);justify-items:start;background:linear-gradient(90deg,#09070df2 0%,#100a17d9 51%,#09081166 100%)}
+#menu .panel.menu-shell{width:min(780px,100%);max-height:calc(100dvh - 24px);padding:clamp(20px,3vw,38px);display:block;text-align:left;border-radius:4px;border:1px solid #c69a5470;background:linear-gradient(145deg,#17121df5,#0c0b13f2 70%,#171017f0);box-shadow:0 30px 100px #000b;overflow-y:auto;touch-action:pan-y;overscroll-behavior:contain;animation:none}
+.menu-brand,.menu-footer{display:flex;align-items:center;gap:12px;color:#a48c70;font-size:9px;font-weight:800;letter-spacing:.18em}
+.brand-mark{font-size:19px;color:#e5b968}.brand-line{height:1px;background:#c29d5e55;flex:1}
+.menu-content{display:grid;grid-template-columns:1fr 1fr;gap:clamp(25px,4vw,50px);padding:clamp(34px,5vh,60px) 0}
+.menu-intro{min-width:0}.menu-eyebrow,.menu-section-label,.menu-arsenal-label{font-size:9px;font-weight:800;letter-spacing:.18em;color:#d9ad69}
+.menu-title{font-family:Georgia,serif;font-size:clamp(58px,6.5vw,82px);line-height:.82;letter-spacing:-.04em;margin:18px 0 0;font-weight:700}
+.menu-title .t-a{animation:none;background:linear-gradient(#fff4db,#e7bd7a);background-clip:text;-webkit-background-clip:text}
+.menu-title .t-sub{font:700 clamp(12px,1.5vw,17px)/1.2 system-ui;letter-spacing:.29em;margin-top:14px;color:#e6c28a}
+#menu .menu-rule{width:64px;height:2px;margin:25px 0;background:#d7a257}
+#menu .menu-sub{display:block;margin:0;max-width:290px;color:#c7bdb2;font-size:14px;line-height:1.7;opacity:1}
+.menu-arsenal-label{margin-top:35px;color:#9d8d7d}.menu-arsenal-label span{color:#d8aa6a}
+#menu .weapon-strip{justify-content:flex-start;margin:12px 0 0;gap:5px;flex-wrap:wrap}
+#menu .wbtn{width:34px;height:34px}
+.menu-actions{min-width:0}.menu-section-label{margin-bottom:10px;color:#c1b2a0}.menu-section-label span{color:#bd8950;margin-right:8px}
+#menu .mode-row,#menu .diff-row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;margin:0 0 24px}
+#menu .mode-chip,#menu .diff-chip{min-width:0;border-radius:3px;padding:11px 3px;font:800 9px system-ui;letter-spacing:.06em;white-space:nowrap}
+#menu .menu-play{display:flex;align-items:center;justify-content:space-between;width:100%;padding:17px 18px;border-radius:3px;font-size:11px;letter-spacing:.13em;animation:none}
+.menu-friend{display:flex;align-items:center;gap:12px;width:100%;margin-top:9px;padding:13px 15px;text-align:left;background:#19242a;border:1px solid #658e9270;color:#d3efee;border-radius:3px;cursor:pointer}
+.menu-friend>span:first-child{font-size:22px;color:#a6dfe1}.menu-friend b,.menu-friend small{display:block}.menu-friend b{font-size:10px;letter-spacing:.13em}.menu-friend small{margin-top:4px;color:#a6bec0;font-size:10px}.friend-arrow{margin-left:auto;font-size:20px}
+.menu-friend:hover{background:#24363a;border-color:#a6dfe1}
+.menu-secondary{display:flex;flex-wrap:wrap;gap:5px;margin-top:20px}
+#menu .menu-secondary .mbtn2{padding:8px 9px;border-color:#ffffff1c;font-size:9px;letter-spacing:.05em;border-radius:3px}
+#menu .best-tag{text-align:left;margin-top:12px}.menu-footer{justify-content:space-between;border-top:1px solid #ffffff18;padding-top:17px;font-size:8px;letter-spacing:.13em}
+#menu button:focus-visible,#pauseOv button:focus-visible{outline:2px solid #fff0b3;outline-offset:3px}
+@media(max-width:620px){#menu{padding:12px;justify-items:center}#menu .panel.menu-shell{padding:22px;max-height:calc(100dvh - 24px)}.menu-content{grid-template-columns:1fr;gap:24px;padding:28px 0}.menu-title{font-size:64px}.menu-arsenal-label,#menu .weapon-strip{display:none}#menu .menu-sub{max-width:none;font-size:12px}.menu-footer{font-size:7px}.menu-brand{font-size:8px;letter-spacing:.1em}}
+@media(max-height:600px){.menu-content{padding:20px 0;gap:20px}.menu-title{font-size:56px}.menu-arsenal-label,#menu .weapon-strip{display:none}#menu .menu-rule{margin:12px 0}.menu-secondary{margin-top:10px}#menu .mode-row,#menu .diff-row{margin-bottom:12px}}
+
 </style>
 </head>
 <body>
@@ -670,57 +700,42 @@ body.fxoff #fxGrade{display:none}
 </div>
 <div id="menu" class="overlay" style="display:grid">
  <canvas id="menuBgCanvas"></canvas>
- <div class="panel">
-  <div class="menu-mandala"></div>
-  <div class="menu-kicker">A KARTHA-LIKE GUARDIAN'S STAND · BHARATAKSHETRA</div>
-  <div class="title-lock">
-   <h1 class="menu-title"><span class="t-a">ASTRA</span><span class="t-sub">THE ASURA WAR</span></h1>
-   <div class="title-rule"><i></i><b class="tr-om"><svg viewBox="0 0 26 14" width="26" height="14"><path d="M2 7h22" stroke="#ffd27b" stroke-width="1"/><circle cx="13" cy="7" r="3.1" fill="none" stroke="#ffd27b" stroke-width="1.1"/><circle cx="13" cy="7" r="1.1" fill="#ffd27b"/></svg></b><i></i></div>
-   <div class="menu-kicker" style="margin-top:8px">BHARATAKSHETRA · TRETA YUGA</div>
+ <div class="panel menu-shell">
+  <div class="menu-brand"><span class="brand-mark">✦</span> AN EPIC DEFENSE <span class="brand-line"></span> BHARATAKSHETRA</div>
+  <div class="menu-content">
+   <div class="menu-intro">
+    <div class="menu-eyebrow">THE BATTLE FOR DHARMA</div>
+    <h1 class="menu-title"><span class="t-a">ASTRA</span><span class="t-sub">THE ASURA WAR</span></h1>
+    <div class="menu-rule"></div>
+    <p class="menu-sub">The city is under siege. Wield celestial astras, protect your people, and stand against the Asura warlords.</p>
+    <div class="menu-arsenal-label">YOUR CELESTIAL ARSENAL <span>✦</span></div>
+    <div class="weapon-strip" id="weaponStrip"></div>
+   </div>
+   <div class="menu-actions">
+    <div class="menu-section-label"><span>01</span> CHOOSE YOUR BATTLE</div>
+    <div class="mode-row" id="modeRow">
+     <button class="mode-chip on" id="mode-story" data-mode="story" title="Waves of Asuras, a warlord every other wave">STORY</button>
+     <button class="mode-chip" id="mode-endless" data-mode="endless" title="A warlord on every wave. Runs forever.">ENDLESS</button>
+     <button class="mode-chip" id="mode-rush" data-mode="rush" title="Warlords only, back to back">BOSS RUSH</button>
+    </div>
+    <div class="menu-section-label"><span>02</span> SET DIFFICULTY</div>
+    <div class="diff-row" id="diffRow">
+     <button class="diff-chip" data-d="peaceful" onclick="previewDiff('peaceful')">PEACEFUL</button>
+     <button class="diff-chip active-n" data-d="normal" onclick="previewDiff('normal')">NORMAL</button>
+     <button class="diff-chip" data-d="hard" onclick="previewDiff('hard')">HARD</button>
+    </div>
+    <button class="mbtn menu-play" id="start"><span>ENTER THE BATTLEFIELD</span><span aria-hidden="true">↗</span></button>
+    <button class="menu-friend" id="mpBtn"><span>✧</span><span><b>RACE A FRIEND</b><small>Two players. Two battlefields.</small></span><span class="friend-arrow">→</span></button>
+    <div class="menu-secondary">
+     <button class="mbtn2" id="howBtn">HOW TO PLAY</button>
+     <button class="mbtn2" id="recBtn">RECORDS</button>
+     <button class="mbtn2" id="skinBtn">SKINS</button>
+     <button class="mbtn2" id="codexBtn">ASTRADHYAYA</button>
+    </div>
+    <div class="best-tag" id="bestTag"></div>
+   </div>
   </div>
-  <div class="menu-sub">The temple city of Bharatakshetra crumbles. Ravana's legions sweep across villages — you alone stand between ash and dharma. Wield the seven celestial astras. Call upon the gods. Hold the line.</div>
-  <div class="menu-rule"></div>
-  <!-- Weapon showcase -->
-  <div class="weapon-strip" id="weaponStrip"></div>
-  <!-- Feature badges -->
-  <div class="menu-features">
-   <div class="mfeat"><b>7</b><span>ASTRA ARSENAL</span></div>
-   <div class="mfeat"><b>12</b><span>DIVINE AID</span></div>
-   <div class="mfeat"><b>12</b><span>WARLORDS</span></div>
-   <div class="mfeat"><b>3</b><span>MODES</span></div>
-   <div class="mfeat"><b>∞</b><span>ROGUELIKE BUILD</span></div>
-  </div>
-  <div class="legend" id="legend">
-   <div class="legend-win"><span>PLAYING AS</span><b id="lgName">THE GUARDIAN</b></div>
-   <div class="legend-keys"><kbd>WASD</kbd> move <kbd>MOUSE</kbd> aim <kbd>SPACE</kbd> cast <kbd>,</kbd><kbd>.</kbd> orbit <kbd>Q</kbd> divine</div>
-  </div>
-  <!-- Difficulty selector -->
-  <div class="diff-row" id="diffRow">
-   <div class="diff-chip" data-d="peaceful" onclick="previewDiff('peaceful')">PEACEFUL</div>
-   <div class="diff-chip active-n" data-d="normal" onclick="previewDiff('normal')">NORMAL</div>
-   <div class="diff-chip" data-d="hard" onclick="previewDiff('hard')">HARD</div>
-  </div>
-  <!-- Game mode -->
-  <div class="mode-row" id="modeRow">
-   <div class="mode-chip on" id="mode-story" data-mode="story" title="Waves of Asuras, a warlord every other wave">STORY</div>
-   <div class="mode-chip" id="mode-endless" data-mode="endless" title="A warlord on every wave. Runs forever.">ENDLESS</div>
-   <div class="mode-chip" id="mode-rush" data-mode="rush" title="Warlords only, back to back">BOSS RUSH</div>
-  </div>
-  <!-- Action buttons -->
-  <div class="btn-row">
-   <button class="mbtn" id="start">ENTER THE BATTLEFIELD</button>
-  </div>
-  <div class="btn-row sub-actions">
-   <button class="mbtn2" id="howBtn">HOW TO PLAY</button>
-   <button class="mbtn2" id="recBtn">RECORDS</button>
-   <button class="mbtn2" id="skinBtn">SKINS</button>
-   <button class="mbtn2" id="mpBtn">MULTIPLAYER</button>
-   <button class="mbtn2" id="codexBtn">ASTRADHYAYA</button>
-  </div>
-  <!-- Best score -->
-  <div class="best-tag" id="bestTag"></div>
-  <!-- Credits -->
-  <div class="menu-credits">Procedural raga score · Sanskrit mantra synthesis · Canvas 2D</div>
+  <div class="menu-footer"><span>DEFEND THE CITY. BECOME LEGEND.</span><span>ASTRA · CANVAS 2D</span></div>
  </div>
 </div>
 <div id="mpOv" class="overlay" style="display:none;z-index:50">
@@ -829,7 +844,7 @@ body.fxoff #fxGrade{display:none}
 <button id="ultBtn" class="weapon">ULTIMATE</button>
 <div id="story"><div id="sArt"></div><button id="sSkip" class="weapon">SKIP ▸▸</button><div id="sCard"></div><div id="sBox"><div id="sT"></div><div id="sL"></div><div id="sHint">tap to continue</div></div></div>
 <div class="overlay" id="pauseOv" style="display:none"><div class="panel" style="text-align:center"><h2>PAUSED</h2><p><button class="weapon" id="autoBtn"></button> <button class="weapon" id="hapBtn"></button></p><p><button class="weapon" id="musBtn"></button> <button class="weapon" id="mantBtn"></button> <button class="weapon" id="fxBtn"></button></p><p>MUSIC VOLUME<br><input id="volR" type="range" min="0" max="100" value="100" style="width:70%"></p><p><button class="weapon" id="lefBtn"></button> <button class="weapon" id="perfBtn"></button> <button class="weapon" id="fsBtn">FULLSCREEN</button></p>
-<p><button class="weapon" id="howPause">HOW TO PLAY</button> <button class="weapon" id="resumeBtn">RESUME</button></p><small>P / Esc also pauses</small></div></div>
+<p><button class="weapon" id="howPause">HOW TO PLAY</button> <button class="weapon" id="resumeBtn">RESUME</button></p><p><button class="weapon" id="pauseMainMenu">MAIN MENU</button></p><small>Returning to the menu ends this run. P / Esc also pauses.</small></div></div>
 <div id="vidya" class="overlay" style="display:none"><div class="panel" id="vidyaPanel">
  <div class="kicker">ASTRADHYAYA · THE SCIENCE OF DIVINE WEAPONS</div>
  <h2 style="font-size:clamp(24px,4.6vw,40px)!important;margin:6px 0">THE <span>132</span> ASTRAS</h2>
@@ -4326,6 +4341,19 @@ function togglePause(){
  if(paused&&$('pauseOv').style.display!=='grid'&&!blocked){
   paused=false;syncSet();syncQ();return;
  }if(!paused){paused=true;syncSet();syncQ();$('pauseOv').style.display='grid'}else if($('pauseOv').style.display==='grid'){paused=false;$('pauseOv').style.display='none'}}
+$('pauseMainMenu').onclick=function(){
+ if(!active||!paused)return;
+ if(!confirm('Return to the main menu? Your current run will end.'))return;
+ active=false;paused=false;storyQ=null;pendingUp=0;
+ if(raf){cancelAnimationFrame(raf);raf=0}
+ try{if(dc)dc.close()}catch(e){}dc=null;
+ try{if(mp.pjs)mp.pjs.destroy()}catch(e){}
+ mp.pjs=null;mp.on=false;mp.race=false;mp.peer=null;mp.roomState='';
+ ['pauseOv','hud','mobile','ultBtn','camBtn','pausedTag','bossPanel','divineNotice'].forEach(id=>{const el=$(id);if(el)el.style.display='none'});
+ $('menu').style.display='grid';
+ if(!document.getElementById('menuBgCanvas')){const cv=document.createElement('canvas');cv.id='menuBgCanvas';$('menu').prepend(cv)}
+ menuAlive=true;initMenuCanvas();updateBestTag();
+};
 $('camBtn').addEventListener('pointerdown',e=>{e.preventDefault();if(mp.on&&mp.mode==='online'){mpViewCycle();mpShowCam()}});
 $('pauseBtn').addEventListener('pointerdown',e=>{e.preventDefault();togglePause()});$('resumeBtn').onclick=togglePause;$('ultBtn').addEventListener('pointerdown',e=>{e.preventDefault();ultimate()});
 const seen={},saveQ=()=>{try{localStorage.setItem('astraSet',JSON.stringify({vol,perf,lefty:document.body.classList.contains('lefty'),auto:autoAim,hap:haptics}))}catch(e){}};
