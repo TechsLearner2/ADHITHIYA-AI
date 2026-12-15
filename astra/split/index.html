@@ -440,7 +440,7 @@ body.fxoff #fxGrade{display:none}
   #menu .panel,.menu-title .t-a,.mbtn,#menu .menu-mandala{animation:none!important}
 }
 
-/* the voxel world used to be completely hidden behind this panel: it now sits
+/* the background scene used to be completely hidden behind this panel: it now sits
    to one side on wide screens so the scene is part of the menu, not wallpaper.
    The scrim is anchored over the panel and thins out to the right, so the town
    is actually visible beside the menu instead of sitting behind a flat veil. */
@@ -573,7 +573,7 @@ body.fxoff #fxGrade{display:none}
 #menu .menu-secondary .mbtn2{padding:8px 9px;border-color:#ffffff1c;font-size:9px;letter-spacing:.05em;border-radius:3px}
 #menu .best-tag{text-align:left;margin-top:12px}.menu-footer{justify-content:space-between;border-top:1px solid #ffffff18;padding-top:17px;font-size:8px;letter-spacing:.13em}
 #menu button:focus-visible,#pauseOv button:focus-visible{outline:2px solid #fff0b3;outline-offset:3px}
-@media(max-width:620px){#menu{padding:12px;justify-items:center}#menu .panel.menu-shell{padding:22px;max-height:calc(100dvh - 24px)}.menu-content{grid-template-columns:1fr;gap:24px;padding:28px 0}.menu-title{font-size:64px}.menu-arsenal-label,#menu .weapon-strip{display:none}#menu .menu-sub{max-width:none;font-size:12px}.menu-footer{font-size:7px}.menu-brand{font-size:8px;letter-spacing:.1em}}
+@media(max-width:620px){#menu{padding:12px;justify-items:center}#menu .panel.menu-shell{padding:22px;max-height:calc(100dvh - 24px);background:linear-gradient(145deg,#17121deb,#0c0b13e6 70%,#171017e6)}.menu-content{grid-template-columns:1fr;gap:24px;padding:28px 0}.menu-title{font-size:64px}.menu-arsenal-label,#menu .weapon-strip{display:none}#menu .menu-sub{max-width:none;font-size:12px}.menu-footer{font-size:7px}.menu-brand{font-size:8px;letter-spacing:.1em}}
 @media(max-height:600px){.menu-content{padding:20px 0;gap:20px}.menu-title{font-size:56px}.menu-arsenal-label,#menu .weapon-strip{display:none}#menu .menu-rule{margin:12px 0}.menu-secondary{margin-top:10px}#menu .mode-row,#menu .diff-row{margin-bottom:12px}}
 
 </style>
@@ -4500,249 +4500,66 @@ syncQ();
 $('autoBtn').onclick=()=>{autoAim=!autoAim;syncSet()};$('hapBtn').onclick=()=>{haptics=!haptics;syncSet()};$('musBtn').onclick=()=>{A.on=!A.on;syncSet()};$('mantBtn').onclick=()=>{A.vo=!A.vo;syncSet()};$('fxBtn').onclick=()=>{fxOn=!fxOn;try{localStorage.setItem('astraFx',fxOn?'1':'0')}catch(e){}document.body.classList.toggle('fxoff',!fxOn);syncSet()};$('mantra').addEventListener('pointerdown',()=>{if(ritual&&ritual.t>2.5)ritual.skip=true});$('dashBtn').addEventListener('pointerdown',e=>{e.preventDefault();dash()});
 document.addEventListener('visibilitychange',()=>{if(A.ctx)document.hidden?A.ctx.suspend():A.ctx.resume();if(document.hidden&&active)paused=true;else if(active&&$('upgrade').style.display!=='grid'&&$('codex').style.display!=='grid')paused=false});
 
-/* ===== MENU ANIMATION ENGINE — VOXEL BHARATAKSHETRA ===== */
-let menuAnim=null,menuCtx=null,mFrame=0,mHover={x:0,y:0};
-// 16x16 voxel palette - Minecraft style but mythic
-const VOX={
- // Biomes
- grass:{top:'#3a7a3a',side:'#2a5a2a',edge:'#4a8a4a'},
- dirt:{top:'#5a4a2a',side:'#4a3a1a',edge:'#6a5a3a'},
- stone:{top:'#6a6a7a',side:'#5a5a6a',edge:'#7a7a8a'},
- sand:{top:'#d4c08a',side:'#c4b07a',edge:'#e4d09a'},
- water:{top:'#3a7aff',side:'#2a6acc',edge:'#4a8aff'},
- lava:{top:'#ff6a2a',side:'#cc501a',edge:'#ff8a3a'},
- temple:{top:'#c8a87a',side:'#b8986a',edge:'#d8b88a'},
- gold:{top:'#ffd24a',side:'#ccaa2a',edge:'#ffe06a'},
- // Entities
- hero:{skin:'#f8e8c8',armor:'#ffd24a',eyes:'#2a1a0a',bow:'#c8a86a'},
- raider:{skin:'#c86a3a',armor:'#8a3a2a',eyes:'#ff3a3a',weapon:'#aa6a3a'},
- brute:{skin:'#8a4a2a',armor:'#6a3a1a',eyes:'#ff2a2a',club:'#5a3a1a'},
- archer:{skin:'#7a5a3a',armor:'#5a4a2a',eyes:'#ff5a3a',bow:'#8a6a4a'},
- guru:{skin:'#5a3a6a',robe:'#8a5a9a',eyes:'#ff6aff',staff:'#aa7aaa'},
- rishi:{skin:'#e8d8b8',robe:'#ffd24a',eyes:'#1a1a0a',beard:'#f0e0d0'},
- // Temple
- spire:{top:'#ffd24a',side:'#d4aa3a',edge:'#ffe06a'},
- dome:{top:'#c8a87a',side:'#b8986a',edge:'#d8b88a'},
- // UI
- ui_bg:'#0a080f',ui_border:'#3a2a1a',ui_text:'#ffd27b',ui_dim:'#8a7a5a'
-};
-const MC_CHUNK_W=32, MC_CHUNK_H=24, MC_BLOCK=12; // blocks in view
-let mcWorld=[], mcTime=0, mcDayCycle=0, mcStars=[], mcClouds=[], mcParticles=[];
+/* ===== MENU BACKDROP: a painted temple at dusk, entirely Canvas 2D ===== */
+let menuAnim=null,menuCtx=null;
 function initMenuCanvas(){
- const cv=document.getElementById('menuBgCanvas');if(!cv)return;
- const r=cv.parentElement.getBoundingClientRect();
- cv.width=r.width*devicePixelRatio;cv.height=r.height*devicePixelRatio;
- cv.style.width=r.width+'px';cv.style.height=r.height+'px';
- menuCtx=cv.getContext('2d');menuCtx.scale(devicePixelRatio,devicePixelRatio);
- mFrame=0;mcTime=0;
+ const cv=$('menuBgCanvas');if(!cv)return;
  if(menuAnim)cancelAnimationFrame(menuAnim);
- // deterministic world gen from seed
- const SEED=0x0BAD1A55;
- function rng(s){return ((s*1664525+1013904223)>>>0)/4294967296;}
- let seed=SEED;
- function next(){seed=(seed*1664525+1013904223)>>>0;return seed/4294967296;}
- // biome noise
- function noise2d(x,y){let n=Math.sin(x*12.9898+y*78.233)*43758.5453;return n-Math.floor(n);}
- function biomeAt(cx,cy){
-  const n=noise2d(cx*0.08,cy*0.08);
-  if(cy<4)return 'water';
-  if(n<0.15)return 'desert';
-  if(n<0.35)return 'forest';
-  if(n<0.55)return 'plains';
-  if(n<0.75)return 'hills';
-  return 'mountain';
+ const rect=cv.parentElement.getBoundingClientRect();
+ const w=rect.width,h=rect.height,dpr=Math.min(window.devicePixelRatio||1,2);
+ if(!w||!h)return;
+ cv.width=Math.round(w*dpr);cv.height=Math.round(h*dpr);
+ cv.style.width=w+'px';cv.style.height=h+'px';
+ const g=cv.getContext('2d');menuCtx=g;
+ const reduced=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+ // A fixed constellation keeps the scene stable when the viewport is resized.
+ const sparks=Array.from({length:46},(_,i)=>({x:(Math.sin(i*91.71)*43758.5453%1+1)%1,y:(Math.sin(i*47.17+2)*9437.63%1+1)%1,r:.6+(i%4)*.45,speed:3+(i%7)*2}));
+ function path(points,fill){g.fillStyle=fill;g.beginPath();points.forEach((p,i)=>i?g.lineTo(p[0]*w,p[1]*h):g.moveTo(p[0]*w,p[1]*h));g.closePath();g.fill()}
+ function temple(x,y,scale){
+  g.save();g.translate(x,y);g.scale(scale,scale);
+  const poly=(p,col)=>{g.fillStyle=col;g.beginPath();p.forEach(([x,y],i)=>i?g.lineTo(x,y):g.moveTo(x,y));g.closePath();g.fill()};
+  const line=(x1,y1,x2,y2,col,width=1)=>{g.strokeStyle=col;g.lineWidth=width;g.beginPath();g.moveTo(x1,y1);g.lineTo(x2,y2);g.stroke()};
+  // Distant wings and the central sanctuary.
+  poly([[-265,5],[-265,-65],[-235,-65],[-235,-105],[-218,-132],[-201,-105],[-201,-65],[-165,-65],[-165,5]],'#211925');
+  poly([[165,5],[165,-65],[201,-65],[201,-105],[218,-132],[235,-105],[235,-65],[265,-65],[265,5]],'#211925');
+  g.fillStyle='#271b26';g.fillRect(-175,-100,350,105);
+  poly([[-194,-100],[-163,-121],[163,-121],[194,-100]],'#3b2930');
+  g.fillStyle='#35242b';g.fillRect(-116,-167,232,167);
+  poly([[-135,-167],[-110,-188],[110,-188],[135,-167]],'#51342e');
+  // Layered shikhara with a stepped profile, finial and pennant.
+  poly([[-85,-188],[-76,-207],[-68,-207],[-63,-229],[-55,-229],[-48,-254],[-38,-254],[-31,-282],[-21,-282],[-14,-308],[14,-308],[21,-282],[31,-282],[38,-254],[48,-254],[55,-229],[63,-229],[68,-207],[76,-207],[85,-188]],'#5b3830');
+  for(let i=0;i<5;i++){let yy=-200-i*22,half=77-i*12;line(-half,yy,half,yy,'#b77a4b',2)}
+  line(0,-308,0,-340,'#d5a365',3);g.fillStyle='#d7a661';g.beginPath();g.arc(0,-340,4,0,Math.PI*2);g.fill();
+  poly([[2,-336],[43,-328],[2,-317]],'#a44430');
+  // Warm doorway, repeating pillars and carved bands.
+  g.fillStyle='#130f19';g.fillRect(-25,-102,50,102);
+  const glow=g.createRadialGradient(0,-39,1,0,-39,60);glow.addColorStop(0,'#f0ad5e88');glow.addColorStop(1,'#f0ad5e00');g.fillStyle=glow;g.fillRect(-65,-100,130,120);
+  for(let i=-2;i<=2;i++){if(!i)continue;let px=i*42;g.fillStyle='#1b1620';g.fillRect(px-8,-98,16,95);g.fillStyle='#b8815470';g.fillRect(px-9,-99,18,4);g.fillRect(px-9,-7,18,4)}
+  line(-170,-91,170,-91,'#a46d4c',2);line(-116,-154,116,-154,'#b98257',2);
+  for(let i=0;i<7;i++){g.fillStyle=i%2?'#6d4738':'#87563f';g.fillRect(-147-i*7,i*7,294+i*14,7)}
+  g.restore();
  }
- function heightAt(cx,cy){
-  const n=noise2d(cx*0.05,cy*0.05);
-  return Math.floor(8+n*6);
+ function frame(time){
+  if(!menuAlive||!menuCtx)return;
+  g.setTransform(dpr,0,0,dpr,0,0);g.clearRect(0,0,w,h);
+  const sky=g.createLinearGradient(0,0,0,h);sky.addColorStop(0,'#11101e');sky.addColorStop(.48,'#503047');sky.addColorStop(.72,'#aa654f');sky.addColorStop(1,'#201b28');g.fillStyle=sky;g.fillRect(0,0,w,h);
+  const sx=w*.79,sy=h*.42,sunR=Math.min(w,h)*.16;
+  const halo=g.createRadialGradient(sx,sy,0,sx,sy,sunR*2.6);halo.addColorStop(0,'#ffd49a99');halo.addColorStop(.32,'#f4a16944');halo.addColorStop(1,'#e38e5b00');g.fillStyle=halo;g.fillRect(0,0,w,h);
+  g.fillStyle='#f5c18d';g.beginPath();g.arc(sx,sy,sunR,0,Math.PI*2);g.fill();
+  path([[0,.59],[.1,.51],[.19,.57],[.31,.43],[.42,.56],[.54,.46],[.63,.57],[.73,.48],[.85,.57],[.96,.47],[1,.5],[1,1],[0,1]],'#473342');
+  path([[0,.66],[.12,.57],[.24,.66],[.38,.54],[.5,.66],[.6,.57],[.72,.66],[.84,.56],[1,.65],[1,1],[0,1]],'#302632');
+  path([[0,.78],[.13,.72],[.25,.76],[.4,.68],[.54,.74],[.66,.68],[.79,.74],[.9,.68],[1,.72],[1,1],[0,1]],'#201d29');
+  // Ground mist separates the silhouette from the distant hills.
+  const mist=g.createLinearGradient(0,h*.66,0,h*.88);mist.addColorStop(0,'#edab7844');mist.addColorStop(1,'#edab7800');g.fillStyle=mist;g.fillRect(0,h*.66,w,h*.22);
+  const scale=Math.max(.65,Math.min(1.55,h/650));temple(w*.79,h*.78,scale);
+  path([[0,.9],[.14,.84],[.29,.91],[.43,.85],[.56,.92],[.69,.87],[.82,.92],[.95,.85],[1,.87],[1,1],[0,1]],'#14141d');
+  // Embers rise slowly, without affecting gameplay or menu interaction.
+  const t=reduced?0:time*.001;
+  for(const p of sparks){const x=p.x*w,y=((p.y*h-t*p.speed)%h+h)%h;g.globalAlpha=.25+.35*(.5+.5*Math.sin(t*1.5+p.x*40));g.fillStyle='#ffd49b';g.beginPath();g.arc(x,y,p.r,0,Math.PI*2);g.fill()}g.globalAlpha=1;
+  const shade=g.createLinearGradient(0,0,w,0);shade.addColorStop(0,'#090812b8');shade.addColorStop(.48,'#09081277');shade.addColorStop(1,'#09081212');g.fillStyle=shade;g.fillRect(0,0,w,h);
+  if(!reduced)menuAnim=requestAnimationFrame(frame);
  }
- // generate infinite-ish world around center
- mcWorld={};
- for(let cx=0;cx<MC_CHUNK_W;cx++){
-  for(let cy=0;cy<MC_CHUNK_H;cy++){
-   const h=heightAt(cx,cy);
-   const bio=biomeAt(cx,cy);
-   for(let y=0;y<=h;y++){
-    let block;
-    if(y===h){
-     if(bio==='water')block='water';
-     else if(bio==='desert')block='sand';
-     else block='grass';
-    }else if(y>h-3)block='dirt';
-    else block='stone';
-    // rare gold veins
-    if(y<h-2 && next()<0.003)block='gold';
-    mcWorld[cx+','+cy+','+y]=block;
-   }
-   // temple structure at center
-   if(cx===MC_CHUNK_W/2-1 && cy===MC_CHUNK_H/2-1){
-    const th=h+18;
-    for(let y=h+1;y<=th;y++){
-     mcWorld[cx+','+cy+','+y]='temple';
-     mcWorld[cx+1+','+cy+','+y]='temple';
-     mcWorld[cx+','+cy+1+','+y]='temple';
-     mcWorld[cx+1+','+cy+1+','+y]='temple';
-    }
-    // spires
-    for(let y=th+1;y<=th+12;y++){
-     mcWorld[cx+','+cy+','+y]='spire';
-     mcWorld[cx+1+','+cy+','+y]='spire';
-     mcWorld[cx+','+cy+1+','+y]='spire';
-     mcWorld[cx+1+','+cy+1+','+y]='spire';
-    }
-    // golden dome
-    mcWorld[cx+','+cy+','+th+12]='gold';
-    mcWorld[cx+1+','+cy+','+th+12]='gold';
-    mcWorld[cx+','+cy+1+','+th+12]='gold';
-    mcWorld[cx+1+','+cy+1+','+th+12]='gold';
-   }
-   // entities spawn on surface
-   if(cy===h && next()<0.08){
-    const ent=next()<0.5?'raider':next()<0.7?'archer':next()<0.85?'brute':'rishi';
-    mcWorld['ent_'+cx+','+cy]=ent;
-   }
-   // guru rare
-   if(cy===h && next()<0.015)mcWorld['ent_'+cx+','+cy]='guru';
-  }
- }
- // star field
- mcStars=[];for(let i=0;i<200;i++)mcStars.push({x:next()*MC_CHUNK_W,y:next()*8,sz:next()*.8+.3,sp:next()*.02+.005,col:['#ffd27b','#ffb34a','#c8e8ff','#a0ffc0','#fff'][i%5]});
- // clouds
- mcClouds=[];for(let i=0;i<12;i++)mcClouds.push({x:next()*MC_CHUNK_W,y:4+next()*6,spd:.01+next()*.02,w:4+next()*6});
- // ambient particles
- mcParticles=[];
- function step(){
-  if(!menuAlive||!menuCtx)return; // match has taken over the frame; stop touching the menu canvas
-  mFrame++;mcTime+=.016;
-  const w=r.width,h=r.height,c=menuCtx;
-  // day/night cycle (2 min cycle)
-  mcDayCycle=(mcTime/120)%1;
-  const isDay=mcDayCycle<.5;
-  const dayT=isDay?mcDayCycle*2:1-(mcDayCycle-.5)*2;
-  // sky gradient
-  const sky=c.createLinearGradient(0,0,0,h);
-  if(isDay){
-   sky.addColorStop(0,'#'+'5a8aff');sky.addColorStop(.3,'#'+'8ac8ff');sky.addColorStop(.6,'#'+'b8e0ff');sky.addColorStop(1,'#'+'d0e8ff');
-  }else{
-   const nt=dayT;
-   sky.addColorStop(0,'#'+'0a0412');sky.addColorStop(.2,'#'+'1a1028');sky.addColorStop(.5,'#'+'2a1a3a');sky.addColorStop(1,'#'+'1a182a');
-  }
-  c.fillStyle=sky;c.fillRect(0,0,w,h);
-  // sun/moon
-  const sunX=w/2+(isDay?Math.sin(mcDayCycle*Math.PI*2):Math.sin(mcDayCycle*Math.PI*2))*w*.35;
-  const sunY=h*.25+Math.cos(mcDayCycle*Math.PI*2)*h*.15;
-  c.globalAlpha=.15;
-  const sunG=c.createRadialGradient(sunX,sunY,0,sunX,sunY,isDay?120:80);
-  if(isDay){sunG.addColorStop(0,'#fff8c0');sunG.addColorStop(.5,'#ffd24a');sunG.addColorStop(1,'transparent');}
-  else{sunG.addColorStop(0,'#e8e8ff');sunG.addColorStop(.5,'#a8b8ff');sunG.addColorStop(1,'transparent');}
-  c.fillStyle=sunG;c.beginPath();c.arc(sunX,sunY,isDay?120:80,0,Math.PI*2);c.fill();
-  c.globalAlpha=1;
-  // stars (night only)
-  if(!isDay){
-   for(const st of mcStars){
-    st.x=(st.x+st.spd)%MC_CHUNK_W;
-    const tw=.4+Math.sin(mcTime*2+st.ph)*.6;
-    c.globalAlpha=tw;c.fillStyle=st.col;
-    const px=st.x*MC_BLOCK,py=st.y*MC_BLOCK;
-    c.fillRect(px-1,py-1,2,2);
-   }
-   c.globalAlpha=1;
-  }
-  // clouds
-  for(const cl of mcClouds){
-   cl.x=(cl.x+cl.spd)%MC_CHUNK_W;
-   c.globalAlpha=.12;
-   c.fillStyle='#fff';
-   const cx=cl.x*MC_BLOCK,cy=cl.y*MC_BLOCK;
-   for(let i=0;i<cl.w;i++)c.fillRect(cx+i*MC_BLOCK,cy,MC_BLOCK,MC_BLOCK/2);
-   c.globalAlpha=1;
-  }
-  // RENDER WORLD: back to front (y descending, then x)
-  const blocks=[];
-  for(const key in mcWorld){
-   const val=mcWorld[key];
-   if(key.startsWith('ent_'))continue;
-   const [cx,cy,y]=key.split(',').map(Number);
-   blocks.push({cx,cy,y,block:val});
-  }
-  blocks.sort((a,b)=>{if(a.y!==b.y)return b.y-a.y;return a.cx-b.cx;});
-  // isometric projection
-  const isoX=(bx,by)=> (bx-by)*MC_BLOCK/2 + w/2;
-  const isoY=(bx,by,bz)=> (bx+by)*MC_BLOCK/4 - bz*MC_BLOCK + h*.6;
-  // draw blocks
-  for(const b of blocks){
-   const bx=b.cx,by=b.cy,bz=b.y;
-   const blockType=b.block;
-   if(!VOX[blockType])continue;
-   const v=VOX[blockType];
-   const x=isoX(bx,by),y=isoY(bx,by,bz);
-   // draw cube faces
-   // top
-   c.fillStyle=v.top;
-   c.beginPath();c.moveTo(x,y);c.lineTo(x+MC_BLOCK/2,y-MC_BLOCK/4);c.lineTo(x,y-MC_BLOCK/2);c.lineTo(x-MC_BLOCK/2,y-MC_BLOCK/4);c.closePath();c.fill();
-   // right side
-   c.fillStyle=v.side;
-   c.beginPath();c.moveTo(x+MC_BLOCK/2,y-MC_BLOCK/4);c.lineTo(x+MC_BLOCK/2,y+MC_BLOCK*3/4);c.lineTo(x,y+MC_BLOCK/2);c.lineTo(x,y-MC_BLOCK/2);c.closePath();c.fill();
-   // left side
-   c.fillStyle=v.edge;
-   c.beginPath();c.moveTo(x,y-MC_BLOCK/2);c.lineTo(x,y+MC_BLOCK/2);c.lineTo(x-MC_BLOCK/2,y+MC_BLOCK*3/4);c.lineTo(x-MC_BLOCK/2,y-MC_BLOCK/4);c.closePath();c.fill();
-   // edge highlight
-   c.strokeStyle=v.edge+'88';c.lineWidth=.5;
-   c.beginPath();c.moveTo(x,y-MC_BLOCK/2);c.lineTo(x-MC_BLOCK/2,y-MC_BLOCK/4);c.stroke();
-   c.beginPath();c.moveTo(x,y-MC_BLOCK/2);c.lineTo(x+MC_BLOCK/2,y-MC_BLOCK/4);c.stroke();
-  }
-  // draw entities (billboard on blocks)
-  for(const key in mcWorld){
-   if(!key.startsWith('ent_'))continue;
-   const [cx,cy]=key.replace('ent_','').split(',').map(Number);
-   const ent=mcWorld[key];
-   if(!VOX[ent])continue;
-   const v=VOX[ent];
-   const bx=cx,by=cy,bz=mcWorld[cx+','+cy+','+(heightAt(cx,cy))]+1;
-   const x=isoX(bx,by),y=isoY(bx,by,bz);
-   // simple voxel person
-   c.fillStyle=v.skin;c.fillRect(x-3,y-16,6,10);
-   c.fillStyle=v.armor;c.fillRect(x-4,y-14,8,8);
-   c.fillStyle=v.eyes;c.fillRect(x-2,y-13,1,1);c.fillRect(x+1,y-13,1,1);
-   if(v.weapon){c.fillStyle=v.weapon;c.fillRect(x+4,y-10,2,8);}
-   if(v.staff){c.fillStyle=v.staff;c.fillRect(x+4,y-18,2,18);}
-   if(v.club){c.fillStyle=v.club;c.fillRect(x+5,y-8,3,12);}
-   if(v.beard){c.fillStyle=v.beard;c.fillRect(x-3,y-8,6,4);}
-   if(v.robe){c.fillStyle=v.robe;c.fillRect(x-4,y-20,8,14);}
-  }
-  // floating particles (embers, pollen, magic)
-  if(mcParticles.length<100 && Math.random()<.3){
-   const cx=Math.random()*MC_CHUNK_W,cy=Math.random()*MC_CHUNK_H;
-   mcParticles.push({x:cx*MC_BLOCK,y:cy*MC_BLOCK+MC_BLOCK*2,vx:(Math.random()-.5)*.3,vy:-(.1+Math.random()*.3),life:1,sz:1+Math.random()*2,col:['#ffd24a','#ff8a3a','#8ad0ff','#6eff8a'][Math.floor(Math.random()*4)]});
-  }
-  for(let i=mcParticles.length-1;i>=0;i--){
-   const p=mcParticles[i];
-   p.x+=p.vx;p.y+=p.vy;p.life-=.008;p.vy-=.002;
-   if(p.life<=0 || p.y<0){mcParticles.splice(i,1);continue;}
-   c.globalAlpha=p.life;c.fillStyle=p.col;
-   c.fillRect(p.x-p.sz/2,p.y-p.sz/2,p.sz,p.sz);
-  }
-  c.globalAlpha=1;
-  // mouse interaction - highlight block under cursor
-  if(mHover.x>0 || mHover.y>0){
-   // reverse project
-   const rx=(mHover.x-w/2)/MC_BLOCK*2+(mHover.y-h*.6)/MC_BLOCK*4;
-   const ry=(mHover.y-h*.6)/MC_BLOCK*4-(mHover.x-w/2)/MC_BLOCK*2;
-   // highlight cube
-   const hx=isoX(Math.floor(rx),Math.floor(ry)),hy=isoY(Math.floor(rx),Math.floor(ry),0);
-   c.strokeStyle='#ffd24acc';c.lineWidth=2;c.globalAlpha=.6;
-   c.beginPath();c.moveTo(hx,hy);c.lineTo(hx+MC_BLOCK/2,hy-MC_BLOCK/4);c.lineTo(hx,hy-MC_BLOCK/2);c.lineTo(hx-MC_BLOCK/2,hy-MC_BLOCK/4);c.closePath();c.stroke();
-   c.globalAlpha=1;
-  }
-  // UI vignette
-  const vg=c.createRadialGradient(w/2,h/2,Math.min(w,h)*.15,w/2,h/2,Math.max(w,h)*.9);
-  vg.addColorStop(0,'transparent');vg.addColorStop(.6,'rgba(8,6,12,.25)');vg.addColorStop(1,'rgba(4,3,10,.7)');
-  c.fillStyle=vg;c.fillRect(0,0,w,h);
-  if(menuAlive)menuAnim=requestAnimationFrame(step);
- }
- step(0);
- cv.addEventListener('mousemove',e=>{mHover.x=e.clientX;mHover.y=e.clientY});
- cv.addEventListener('mouseleave',()=>{mHover.x=mHover.y=0});
+ frame(0);
 }
 function buildWeaponStrip(){
  const strip=document.getElementById('weaponStrip');if(!strip)return;strip.innerHTML='';
@@ -4805,7 +4622,7 @@ function killMenu(){
  if(menuAnim){cancelAnimationFrame(menuAnim);menuAnim=null}
  const cv=document.getElementById('menuBgCanvas');
  if(cv&&cv.parentElement)cv.parentElement.removeChild(cv);
- mcWorld=[];mcStars=[];mcClouds=[];mcParticles=[];menuCtx=null; // free the voxel map + star/cloud arrays
+ menuCtx=null;
 }
 const origStart=start;
 window.start=function(){
