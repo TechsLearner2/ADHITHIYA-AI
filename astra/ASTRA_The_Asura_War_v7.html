@@ -2996,11 +2996,58 @@ function drawDeity(al){const e=al.effect,t=elapsed,A0=c.globalAlpha,mv=al.mv||0,
   _e(0,-56,2,2.5,'#e22');for(let i=0;i<11;i++){_e(-10+i*2,-62+Math.sin(i/10*Math.PI)*14,1.6,1.6,i%2?'#f6a6c8':'#fff')}
   _lm(11,-61,20,-70,4,hi,lo);_lm(20,-70,24,-78,3.4,hi,lo);_lm(-11,-61,-20,-70,4,hi,lo);_lm(-20,-70,-24,-78,3.4,hi,lo);_lm(10,-54,18,-46,4,hi,lo);_lm(18,-46,20,-52,3.4,hi,lo);_lm(-10,-54,-18,-46,4,hi,lo);_lm(-18,-46,-21,-40,3.4,hi,lo);
   wp(1,24+Math.sin(_atk*Math.PI)*30,-76-Math.sin(_atk*Math.PI)*8,0,t*(1+_atk*3));wp(3,-24,-76,0,t);wp(5,20,-48,0,t);_l(-21,-38,-21,-12,'#c9a24a',3);_e(-21,-41,4,5.5,'#d9b44a')}
- else if(e==='durga'){const hi='#f4cca4',lo='#c98f62';c.save();c.translate(0,0);_e(0,6,40,13,_v(-8,18,'#e8b45e','#b97a2a'));_e(-34,-3,16,15,_g(-34,-3,16,'#a35a22','#5e2e10'));_e(-35,-1,9.5,8.5,_g(-35,-1,9,'#f0b868','#c9852f'));_e(-39,-3,1.4,1.4,'#111');_e(-31,-3,1.4,1.4,'#111');_e(-35,2,3,2,'#7a2a18');_p([[-37,-9],[-35,-12],[-33,-9]],'#e0a04c');for(const [i,x] of [-24,-12,14,26].entries())_lm(x,10,x+Math.sin(_ph+i*1.6)*6*_mvv,22-Math.max(0,Math.cos(_ph+i*1.6))*4*_mvv,5,'#e0a04c','#a46a22');c.strokeStyle='#c9852f';c.lineWidth=3;c.beginPath();c.moveTo(38,6);c.quadraticCurveTo(52,4+Math.sin(t*4)*4,50,-8);c.stroke();c.restore();
-  c.save();c.translate(0,-10);const R=[[0,-.35],[1,-.9],[2,-1.45],[4,-2.0]];
-  for(const [k,a] of R)for(const sg of [1,-1]){const ang=sg>0?a-.0:Math.PI-a,sx=sg*11,sy=-60,ex=sx+Math.cos(ang)*(sg>0?1:1)*11,ey=sy+Math.sin(ang)*11,hx=ex+Math.cos(ang)*11,hy=ey+Math.sin(ang)*11;_lm(sx,sy,ex,ey,3.4,hi,lo);_lm(ex,ey,hx,hy,3,hi,lo);wp(sg>0?k:[3,5,6,7][R.findIndex(r=>r[0]===k)],hx,hy,ang+Math.PI/2+Math.sin(_atk*Math.PI)*1.2*sg,t)}
-  stand(hi,lo);_p([[-8,-44],[8,-44],[14,-4],[-14,-4]],_v(-44,-4,'#d42a40','#8e1226'));for(let i=0;i<5;i++)_l(-6+i*3,-42,-11+i*5.5,-6,'#6e0c1c',1);_l(-14,-5,14,-5,'#e8c25a',2.6);_p([[-11,-63],[-6,-63],[-14,-26],[-19,-30]],_v(-63,-26,'#e83a50','#a01a2e'));
-  _p([[-7,-77],[-8.5,-91],[-3.5,-86],[0,-98],[3.5,-86],[8.5,-91],[7,-77]],_v(-98,-77,'#f9e08a','#c9921f'));face(lo);_e(0,-78,1.1,1.1,'#d22');for(let i=0;i<7;i++){const q=.3+i*(Math.PI-.6)/6;_e(Math.cos(q)*9,-62+Math.sin(q)*6,1.4,1.4,'#f2c14e')}c.restore()}
+ else if(e==='durga'){
+  // Canvas-painted Durga: red sari, gold crown, lion, trident and shield.
+  // The game draws this same sprite in the guide and on the battlefield.
+  const skin='#e8b087',shade='#a85f46',gold='#edc770',dark='#572b19';
+  c.save();
+  // Lion mount: separate mane, muzzle, ears, eyes and paws.
+  _e(2,8,36,12,_g(0,8,38,'#e8ae56','#a65e21'));
+  for(const x of [-18,-5,16,29]){_lm(x,13,x-2,24,5,'#d6933e','#87501e');_e(x-2,24,5,2.3,'#6d3c1c')}
+  c.strokeStyle='#a05b23';c.lineWidth=3;c.beginPath();c.moveTo(35,6);c.quadraticCurveTo(49,4,48,-8);c.stroke();_e(48,-9,3.5,4,'#6c3519');
+  _e(-33,-1,17,17,_g(-33,-1,18,'#c68134','#61361c'));
+  for(let i=0;i<9;i++){const a=i*TAU/9;_p([[-33+Math.cos(a)*12,-1+Math.sin(a)*12],[-33+Math.cos(a+.17)*21,-1+Math.sin(a+.17)*21],[-33+Math.cos(a+.34)*12,-1+Math.sin(a+.34)*12]],i%2?'#9a5723':'#713b1c')}
+  _e(-33,-1,10,10,_g(-33,-1,11,'#f1c578','#bb7a32'));_e(-39,-8,3,3,'#d99642');_e(-27,-8,3,3,'#d99642');
+  _e(-37,-2,1.1,1.5,'#25150e');_e(-29,-2,1.1,1.5,'#25150e');_p([[-35,2],[-31,2],[-33,4]],'#4b2517');_l(-33,4,-33,6,'#63351f',.7);
+  c.restore();
+  c.save();c.translate(0,-8);
+  // Long dark hair frames the face and falls behind the sari.
+  _p([[-10,-80],[-17,-76],[-19,-53],[-24,-25],[-15,-19],[-8,-40],[8,-40],[15,-19],[24,-25],[19,-53],[17,-76],[10,-80]],'#24161d');
+  // Rear arms, kept distinct from the front hands and clothing.
+  for(const sg of [-1,1]){
+   _lm(sg*9,-61,sg*22,-71,3.5,skin,shade);_lm(sg*22,-71,sg*29,-82,3,skin,shade);_e(sg*29,-82,2.8,3,skin);
+   _lm(sg*10,-57,sg*24,-53,3.5,skin,shade);_lm(sg*24,-53,sg*30,-45,3,skin,shade);_e(sg*30,-45,2.7,2.7,skin);
+   _l(sg*20,-69,sg*23,-67,gold,1.4);_l(sg*24,-53,sg*26,-51,gold,1.4);
+  }
+  // Crown and sari use contrasting red, gold and cream edges.
+  stand(skin,shade);
+  _p([[-10,-61],[-7,-65],[8,-65],[11,-59],[8,-43],[-8,-43]],_v(-65,-43,'#ad263b','#651528'));
+  _p([[-9,-44],[9,-44],[15,-4],[8,-2],[2,-5],[-5,-2],[-15,-5]],_v(-44,-3,'#ba2940','#641126'));
+  for(let i=0;i<5;i++)_l(-7+i*3.5,-42,-12+i*6,-7,'#e0a45a',.85);
+  _l(-14,-5,14,-5,gold,2.2);
+  _p([[-10,-63],[-5,-63],[7,-29],[3,-24]],_v(-63,-24,'#f0c776','#b7803e'));
+  _l(-9,-62,4,-25,'#8b2433',1.1);
+  // Necklaces and earrings remain visible at actual game scale.
+  _arc(0,-61,9,.15,Math.PI-.15,gold,1.4);_arc(0,-60,12,.15,Math.PI-.15,'#fff0c8',.9);
+  _e(0,-51,2.3,3,'#bf2638');_e(0,-51,1,1.5,'#ffdf9c');
+  _e(-6,-70,1.4,2.3,gold);_e(6,-70,1.4,2.3,gold);
+  face(shade);_e(0,-77,1,1.1,'#b3182a');
+  _p([[-7,-77],[-9,-88],[-6,-88],[-5,-94],[-2,-91],[0,-101],[2,-91],[5,-94],[6,-88],[9,-88],[7,-77]],_v(-101,-77,'#ffedaa','#b77d26'));
+  _l(-7,-83,7,-83,'#8d541d',1);_e(0,-89,2,2.7,'#b92137');_e(0,-89,.7,1,'#ffdd8a');
+  for(const x of [-5,5])_e(x,-83,1,1,'#e94943');
+  // Front hands hold a long trident and an embossed round shield.
+  _lm(-10,-57,-21,-48,4,skin,shade);_lm(-21,-48,-30,-52,3.4,skin,shade);
+  _l(-32,-107,-32,0,dark,3.5);_l(-32,-107,-32,0,gold,2);
+  _l(-32,-104,-32,-120,gold,2);_p([[-32,-126],[-35,-117],[-32,-113],[-29,-117]],'#ffe5a2');
+  c.strokeStyle=gold;c.lineWidth=1.7;c.beginPath();c.moveTo(-32,-105);c.quadraticCurveTo(-42,-105,-42,-116);c.moveTo(-32,-105);c.quadraticCurveTo(-22,-105,-22,-116);c.stroke();
+  _e(-30,-52,3,3,skin);_l(-33,-55,-28,-54,'#f0ce88',1);
+  _lm(10,-57,19,-48,4,skin,shade);_lm(19,-48,25,-44,3.4,skin,shade);
+  _e(27,-40,11,13,_g(27,-40,14,'#f7dc94','#9d652a'));_arc(27,-40,9,0,TAU,'#7c451d',1);
+  _e(27,-40,5,6,'#b5792e');_e(27,-40,2.3,2.8,'#f7db89');
+  for(let i=0;i<8;i++){const a=i*TAU/8;_e(27+Math.cos(a)*7,-40+Math.sin(a)*8,1,1,'#ffe3a0')}
+  _e(25,-45,2.5,2.5,skin);
+  c.restore();
+ }
  else if(e==='surya'){const hi='#ffc86a',lo='#d9742a';_e(0,-72,15,15,_g(0,-72,15,'#fff6c0','#f0a030'));c.save();c.translate(0,-72);c.rotate(t*.9);for(let i=0;i<14;i++){const q=i*TAU/14;_l(Math.cos(q)*15,Math.sin(q)*15,Math.cos(q)*(i%2?22:27),Math.sin(q)*(i%2?22:27),'#ffe28a',1.6)}c.restore();
   c.save();c.translate(0,8);c.rotate(t*1.4*(1+_mvv*2));_arc(0,0,22,0,TAU,'#e9b44a',3);for(let i=0;i<12;i++){const q=i*TAU/12;_l(Math.cos(q)*5,Math.sin(q)*5,Math.cos(q)*22,Math.sin(q)*22,'#e9b44a',1.6)}_e(0,0,5,5,'#fff0b0');c.restore();
   for(let i=0;i<7;i++){const x=-27+i*9;_lm(x,10+Math.sin(t*7+i)*1.5,x+2,18,4,'#f4ead2','#bfae8a');_e(x-1,8,3.4,3,'#f4ead2')}
@@ -3877,7 +3924,7 @@ const PAGES=[['START',()=>[hp(`<b>The goal.</b> The temple city of Bharatakshetr
 ['ENEMIES',()=>[grid(ENM.map(e=>card(mc(110,120,t=>drawAsura({x:0,y:-18,phase:t*.6,hit:0,vi:1,sd:1,...e[2]}),e[2].brute?1.25:1.5,.86),e[0],e[1],e[3])).concat([card(mc(110,120,t=>{drawGuru&&drawGuru({x:0,y:-14,phase:t,hit:0,slow:0,r:16,hp:1,max:1,guru:1,age:9})},.8,.83),'ASURAGURU','Dark teacher','Can arrive from wave 4 when a rishi is alive. He attacks rishis and the temple shield and summons Asuras.')])),hp(`<h4>WARLORDS · STORY: EVEN WAVES · ENDLESS: EVERY WAVE</h4>`),grid(BOS.map(b=>{const sc=b[2]/16*.5;return card(mc(130,150,t=>drawBossSprite({name:b[0],x:0,y:-46*sc,r:b[2],ph:0}),.68,.86),b[0],b[1],b[3])})),hp(`Killing a boss refills your Divine Favour and counts toward astra unlocks. <b>Avoid calling divine aid during a boss fight</b> if you want a "clean kill".`)]],
 ['ASTRAS',()=>[hp(`You carry 7 astras. Two are ready at the start; the rest unlock by slaying bosses.`),hp(`<h4>PRATYASTRA — ANSWERING A WARLORD'S ASTRA</h4>Every warlord now carries one astra from the codex, shown under its name. While that astra stands, the warlord is <b>warded</b>: nothing you cast can touch it. The only way through is its <b>pratyastra</b> — the counter the tradition records. The ward tells you which one you need the moment it rises. Fire answers water: <b>Varunastra</b> is broken by <b>Agneyastra</b>. The serpent weapons are answered only by <b>Garudastra</b>, the bird above the snakes. The <b>Narayanastra</b> has no counter at all: it can only be survived by <b>sharanagati</b> — stand still and stop casting, and it is pacified. Read the warlord's astra in the <b>ASTRADHYAYA</b> codex on the start menu.`),hp(`<h4>UPASAMHARA — THE RECALL</h4>In the Nitiprakasika, 50 of the 94 released astras are <i>upasamhara</i>: the art of withdrawing what you released. Drona taught Ashwatthama the Brahmashira but withheld its recall. Here the same rule bites: the blue <b>UPASAMHARA</b> bar charges every time you cast or move. Left unanswered it fills, and the astra <b>turns in your hand</b> — it cannot be cast for a few seconds and it costs you health. Hold <b>R</b> to withdraw it. Withdrawing freely is mastery; casting without ever recalling is how a weapon stops being protection and becomes destruction.`),hp(`You carry 7 astras. Two are ready at the start; the rest unlock by slaying bosses. Bosses slain: <b>${prog.bk}</b> · clean kills (no divine aid): <b>${prog.ck}</b>.`),grid(astras.map((a,i)=>card(mc(110,100,spr(a.kind,a.color),1.1,.6),a.name,'Key '+(i+1)+' · '+a.short,ASD[i],[[isUnlocked(i)?'UNLOCKED':'LOCKED','ok lk'.split(' ')[isUnlocked(i)?0:1]],[ASU[i].toUpperCase(),'in']]))),hp(`<h4>ULTIMATE</h4>Unlocks after <b>3 boss kills</b> (${bossKills>=3||prog.bk>=3?'unlocked in this run once you slay them again if needed':'locked'}). Key <b>U</b> or the ULTIMATE button. Cooldown 70 s.`)]],
 ['DIVINE AID',()=>[hp(`<b>Divine Favour</b> starts full. Spend it by pressing <b>Q</b> / the DIVINE AID button, then choose a god. A real mantra plays, then the deity arrives for <b>12 s</b> (longer with boons) and fights beside you. The favour then refills.
-<ul><li>+2.5 per Asura slain · +18 per citizen rescued · +0.5 per second per rishi · healing pickups · a boss kill refills it fully.</li><li>After a god leaves there is a 32 s cooldown.</li><li>Soldiers and shadow heroes get the same boost and protection as you.</li></ul>`),grid(gods.map(g=>card(mc(120,150,t=>drawDeity({effect:g.effect,x:0,y:-46,color:g.color,a:0,mv:0,atk:0}),.95,.9),g.name,g.title,g.desc,[[g.mantra.seed,'in']])))]],
+<ul><li>+2.5 per Asura slain · +18 per citizen rescued · +0.5 per second per rishi · healing pickups · a boss kill refills it fully.</li><li>After a god leaves there is a 32 s cooldown.</li><li>Soldiers and shadow heroes get the same boost and protection as you.</li></ul>`),grid(gods.map(g=>card(mc(120,150,t=>drawDeity({effect:g.effect,x:0,y:-46,color:g.color,a:0,mv:0,atk:0}),.68,.84),g.name,g.title,g.desc,[[g.mantra.seed,'in']])))]],
 ['BOONS',()=>[hp(`<b>Level-ups.</b> Killing Asuras fills Astra Mastery. At each level you choose <b>1 of 3 boons</b>. Boons stack up to their limit and reset every run. Boons for your <i>current</i> astra appear more often.
 <h4>RARITY</h4><ul><li><b>Common</b> (gold): damage, cast speed, aim range, armour, speed, temple ward.</li><li><b style="color:#9fd0ff">Rare</b> (blue): Twin Cast (+1 projectile), crits, regeneration, life drain, a new rishi, longer divine aid.</li><li><b style="color:#e1b3ff">Epic</b> (purple): Surya's Blessing (hero level 4+) and Dharma's Wrath (hero level 6+).</li></ul>
 <h4>ASTRA BOONS</h4>Each astra has its own boon (about +40–60% damage and faster casting). Wind has Twin Winds and Piercing Mantra; Narayana adds +8 missiles. They only appear once that astra is unlocked.
