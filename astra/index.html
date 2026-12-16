@@ -690,7 +690,7 @@ body.lefty #leftPad{left:auto!important;right:14px!important}body.lefty #rightPa
   <div class="line" id="upaLine"><span>UPASAMHARA</span><span id="upaText">HELD</span></div><div class="track" id="upaTrack"><div class="fill" id="upaFill" style="width:0%;background:linear-gradient(90deg,#6f8fff,#c3d4ff)"></div></div>
  </div>
  <div id="weaponBar"></div>
- <div id="help"><b>?</b><span id="helpTxt">WASD MOVE · MOUSE AIM · CLICK / SPACE CAST · 1–7 SELECT ASTRA · SHIFT DASH · R WITHDRAW ASTRA · Q DIVINE AID</span></div>
+ <div id="help"><b>?</b><span id="helpTxt">WASD MOVE · MOUSE AIM · CLICK / SPACE CAST · 1–9 SELECT ASTRA · SHIFT DASH · R WITHDRAW ASTRA · Q DIVINE AID</span></div>
 </div>
 <div id="menu" class="overlay" style="display:grid">
  <canvas id="menuBgCanvas"></canvas>
@@ -1120,7 +1120,7 @@ const ACCT=(function(){
   on(fn){listeners.push(fn);return()=>{const i=listeners.indexOf(fn);if(i>=0)listeners.splice(i,1)}},
 
   /* unlocks are a pure function of the counters -- never stored */
-  unlocked(){return {astra:[1,1,state.prog.bk>=1,state.prog.bk>=2,state.prog.ck>=1,state.prog.bk>=3,state.prog.ck>=2],
+  unlocked(){return {astra:[1,1,state.prog.bk>=1,state.prog.bk>=2,state.prog.ck>=1,state.prog.bk>=3,state.prog.ck>=2,1,1],
                      skinNeed:[0,2,5,8,12]}},
 
   async signIn(token){
@@ -1204,8 +1204,8 @@ function pollPad(){
  if(edge('y',b(3)))divineCall();
  if(edge('x',b(2)))ultimate();
  if(edge('start',b(9)))togglePause();
- if(edge('lb',b(4)))selectAstra((astraIndex+astras.length-1)%astras.length);
- if(edge('rb',b(5)))selectAstra((astraIndex+1)%astras.length);
+ if(edge('lb',b(4)))cycleAstra(-1);
+ if(edge('rb',b(5)))cycleAstra(1);
 }
 function resize(){D=Math.min(devicePixelRatio||1,perf?1:qtier>=2?1.25:2);W=innerWidth;H=innerHeight;if(canvas.width!==W*D||canvas.height!==H*D){canvas.width=W*D;canvas.height=H*D}c.setTransform(D,0,0,D,0,0)}/* mobile Safari/Chrome fire 'resize' repeatedly while the address bar
    collapses; reallocating the canvas backing store each time stalls the loop.
@@ -1316,7 +1316,9 @@ const astras=[
  {name:'VAJRASTRA',short:'VAJRA',color:'#d4a5ff',damage:4.5,speed:760,rate:.46,kind:'lightning',desc:'A thunderbolt that chains to nearby enemies.'},
  {name:'BRAHMASTRA',short:'BRAHMA',color:'#ffe49a',damage:12,speed:560,rate:.85,kind:'cosmic',desc:'A rare, slow-moving cosmic burst with a wide impact.'},
  {name:'NAGASTRA',short:'NAGA',color:'#7dff9a',damage:2.5,speed:420,rate:.55,kind:'serpent',desc:'Homing serpents that hunt the nearest Asura.'},
- {name:'NARAYANASTRA',short:'NARAYAN',color:'#7fb8ff',damage:1.5,speed:400,rate:2.4,kind:'narayana',desc:"Vishnu's invincible weapon: a storm of homing divine missiles in every direction. Stand still to empower it."}
+ {name:'NARAYANASTRA',short:'NARAYAN',color:'#7fb8ff',damage:1.5,speed:400,rate:2.4,kind:'narayana',desc:"Vishnu's invincible weapon: a storm of homing divine missiles in every direction. Stand still to empower it."},
+ {name:'GARUDASTRA',short:'GARUDA',color:'#ffe49a',damage:3,speed:880,rate:.35,kind:'wind',desc:'A swift winged strike that answers Naga wards.'},
+ {name:'MANAVASTRA',short:'MANAVA',color:'#d9b2ff',damage:3,speed:680,rate:.44,kind:'water',desc:'A binding bolt that slows enemies and answers Manavastra wards.'}
 ];
 const gods=[
  {name:'LORD SHIVA',title:'MAHADEVA · NEELAKANTHA',desc:'Shiva shields you as he once drank the halahala, opens his third eye to scorch nearby Asuras, then hurls homing Pashupata trishul bolts that pierce.',color:'#8dd8ff',duration:12,effect:'shield',mantra:{dev:`ॐ त्र्यम्बकं यजामहे सुगन्धिं पुष्टिवर्धनम् । ॐ नमः शिवाय ॥`,rom:`Oṃ tryambakaṃ yajāmahe sugandhiṃ puṣṭivardhanam · Oṃ namaḥ śivāya`,mean:`We worship the three-eyed Lord, fragrant, nourisher of all beings.`,syl:'om na mah shi vA ya om na mah shi vA ya',seed:'ॐ नमः शिवाय'}},
@@ -2334,8 +2336,9 @@ function softFault(what,e){
    +'\n\nSend this text to the developer.'));
  }catch(_){}
 }
-function renderWeapons(){$('weaponBar').innerHTML='';astras.forEach((a,i)=>{let b=document.createElement('button');const u=isUnlocked(i);b.className='weapon'+(i===astraIndex?' active':'')+(u?'':' locked');b.textContent=u?(i+1)+' · '+a.short:'🔒 '+(i+1);b.onclick=()=>selectAstra(i);$('weaponBar').appendChild(b)})}
+function renderWeapons(){$('weaponBar').innerHTML='';astras.forEach((a,i)=>{let b=document.createElement('button');const u=isUnlocked(i);b.className='weapon'+(i===astraIndex?' active':'')+(u?'':' locked');b.textContent=u?(i+1)+(W<=620?' '+a.short.slice(0,4):' · '+a.short)+(isLoanedAstra(i)?'*':''):'🔒 '+(i+1);b.title=isLoanedAstra(i)?a.name+' — loaned for this ward':a.name;b.setAttribute('aria-label',b.title);b.onclick=()=>selectAstra(i);$('weaponBar').appendChild(b)})}
 function selectAstra(i){if(!hero)return;if(!isUnlocked(i)){toast(i===4?'LOCKED · SLAY A BOSS WITHOUT DIVINE AID':i===6?'LOCKED · SLAY 2 BOSSES WITHOUT DIVINE AID':'LOCKED · DEFEAT '+[0,0,1,2,0,3][i]+' BOSS'+(i===2?'':'ES'));return}astraIndex=i;renderWeapons();$('astraName').textContent=astras[i].short;toast(astras[i].name+' SELECTED')}
+function cycleAstra(dir){for(let n=1;n<=astras.length;n++){const i=(astraIndex+dir*n+astras.length*2)%astras.length;if(isUnlocked(i)){selectAstra(i);return}}}
 const DRAW={};
 const SPR={},glow=(g,col,R)=>{const q=g.createRadialGradient(0,0,1,0,0,R);q.addColorStop(0,col+'aa');q.addColorStop(1,col+'00');g.fillStyle=q;g.fillRect(-R,-R,2*R,2*R)};
 /* ===== ASTRA PROJECTILE ART: one bespoke drawing per astra ===== */
@@ -2480,7 +2483,7 @@ function spawnBoss(){
   RAVANA:{title:'THE TEN-HEADED KING · ULTIMATE FINAL BOSS',hp:520,r:36,speed:42,color:'#9a4e58',heads:10,pattern:'ten',army:['mix',16]}},
  nm=ORD[bossSp%ORD.length],bd=BD[nm],data={name:nm,heads:1,...bd,hp:Math.round((bd.hp+wave*(nm==='RAVANA'?32:21))*(1+Math.floor(bossSp/8)*.5))};bossSp++;
  boss={...data,x:clamp(hero.x+rand(-500,500),100,map.w-100),y:clamp(hero.y-rand(430,620),100,map.h-100),max:0,ph:0,hit:0,attack:2.5,phase:0,aid:!!divine,b1:false,b2:false,
-  vidya:vidyaByName(BOSS_VIDYA[data.name])||null,broken:false,bind:0,rak:0,reported:false,pacify:false,bindT:0};boss.max=Math.round(boss.hp*diffMul);$('bossPanel').style.display='block';$('bossName').textContent=boss.name+' · '+boss.title+(boss.vidya?'  ·  '+boss.vidya.n:'');toast(boss.name+' HAS ENTERED THE CITY');story(boss.name==='RAVANA'?'fin':'b'+boss.name);if(mode!=='rush')army(bd.army);shake=14;ring(boss.x,boss.y,'#ff7182',260);sound(90,.5,'sawtooth',.05);bossCue();
+  vidya:vidyaByName(BOSS_VIDYA[data.name])||null,broken:false,bind:0,rak:0,reported:false,pacify:false,bindT:0};boss.max=Math.round(boss.hp*diffMul);syncWardWeapons();$('bossPanel').style.display='block';$('bossName').textContent=boss.name+' · '+boss.title+(boss.vidya?'  ·  '+boss.vidya.n:'');toast(boss.name+' HAS ENTERED THE CITY');story(boss.name==='RAVANA'?'fin':'b'+boss.name);if(mode!=='rush')army(bd.army);shake=14;ring(boss.x,boss.y,'#ff7182',260);sound(90,.5,'sawtooth',.05);bossCue();
 }
 function army(a){const k=a[0],n=a[1];for(let i=0;i<n;i++){const n0=asuras.length;spawnAsura();const e=asuras[asuras.length-1];if(asuras.length<=n0||!e)continue;
  if(k==='archer'||(k==='mix'&&i%3===0)){e.archer=true;e.cd=rand(1,2.5)}else if(k==='fast'){e.speed*=1.45;e.r=10;e.hp=e.max=Math.max(1,e.hp*.6)}else if(k==='brute'||(k==='mix'&&i%5===0)){e.brute=true;e.r=19;e.hp=e.max=e.hp*1.7}}}
@@ -2608,7 +2611,7 @@ function pratyastraCheck(b){
 }
 /* the Narayanastra cannot be broken by force -- only by surrender */
 function narayanaTick(dt){
- if(!boss||!boss.vidya||boss.vidya.n!=='NARAYANASTRA'||boss.broken)return;
+ if(!bossWarded(boss)||boss.vidya.n!=='NARAYANASTRA')return;
  if((boss.rak=(boss.rak||0)+dt)>3.2){
   boss.rak=0;
   // it grows with the fight: resisting it feeds it
@@ -2623,7 +2626,7 @@ function narayanaTick(dt){
 }
 /* stand still, stow the weapon: the only answer the tradition records */
 function surrenderTick(dt){
- if(!boss||!boss.vidya||boss.vidya.n!=='NARAYANASTRA'||boss.broken)return;
+ if(!bossWarded(boss)||boss.vidya.n!=='NARAYANASTRA')return;
  const calm=!hero.mv&&hero.fire<=0&&!hero.dash;
  if(calm){ boss.pacify=(boss.pacify||0)+dt; } else boss.pacify=0;
  if(boss.pacify>2.2){
@@ -2652,7 +2655,7 @@ function damageBoss(dmg){
  // the ward: while the warlord's astra stands, the codex's counter is the only way through
  if(bossWarded(boss)){
   if(!boss.reported){boss.reported=true;
-   toast('WARDS '+boss.vidya.n+' · ANSWER IT WITH '+(boss.vidya.c||'NOTHING — SURRENDER'));}
+   toast('WARDS '+boss.vidya.n+' · '+(boss.vidya.c?'ANSWER WITH '+boss.vidya.c:boss.vidya.n==='NARAYANASTRA'?'STAND STILL · STOP CASTING':'SURVIVE UNTIL IT LAPSES')); }
   pratyastraCheck(boss);
   texts.length<40&&texts.push({x:boss.x+rand(-14,14),y:boss.y-30,t:'WARDED',life:.55,c:'#8fa0c0'});
   return;
@@ -2735,7 +2738,7 @@ function update(dt){
     In a RACE there is no host-owned world -- each player runs their own -- so
     turning this on would leave the guest with an empty battlefield. */
  NETGHOST=!!(mp.on&&mp.mode==='online'&&mp.role==='guest'&&!mp.race);
- if(!active||paused)return;if(ritual){tickRitual(dt);return}if(hitStopCd>0)hitStopCd-=dt;if(hitStop>0){hitStop-=dt;if(hitStop>0)dt*=.28}elapsed+=dt;gold=Math.max(0,gold-dt*1.6);
+ if(!active||paused)return;syncWardWeapons();if(ritual){tickRitual(dt);return}if(hitStopCd>0)hitStopCd-=dt;if(hitStop>0){hitStop-=dt;if(hitStop>0)dt*=.28}elapsed+=dt;gold=Math.max(0,gold-dt*1.6);
  // pratyastra: the warlord's astra rises three seconds in, then ticks
  if(boss){
   // the ward rises once the warlord commits to the fight -- it should not be a
@@ -2767,7 +2770,9 @@ function update(dt){
  for(const b of buildings){let px=clamp(hero.x,b.x,b.x+b.w),py=clamp(hero.y,b.y,b.y+b.h),dx=hero.x-px,dy=hero.y-py;if(dx*dx+dy*dy<hero.r*hero.r){let d=Math.hypot(dx,dy)||1;hero.x=px+dx/d*(hero.r+1);hero.y=py+dy/d*(hero.r+1)}}
  let tg=null;if(autoAim&&Math.hypot(aim.x,aim.y)<=.15){let m=1e9;for(const e of asuras){let q=dist(hero,e);if(q<m){m=q;tg=e}}if(boss&&dist(hero,boss)<m)tg=boss;if(tg&&dist(hero,tg)>hero.range)tg=null}
  if(tg)hero.angle=Math.atan2(tg.y-hero.y,tg.x-hero.x);else if(Math.hypot(aim.x,aim.y)>.15)hero.angle=Math.atan2(aim.y,aim.x);else if(mouse.active){let target=worldAt(mouse.x,mouse.y);hero.angle=Math.atan2(target.y-hero.y,target.x-hero.x)}else if(l>.05)hero.angle=Math.atan2(my,mx);
- if(mouse.down||keys.Space||tg||Math.hypot(aim.x,aim.y)>.25)fire();
+ // Releasing all controls while stationary is surrender; suppress only automatic fire.
+ const yielding=bossWarded(boss)&&boss.vidya.n==='NARAYANASTRA'&&!hero.mv&&!mouse.down&&!keys.Space&&Math.hypot(aim.x,aim.y)<=.25;
+ if(mouse.down||keys.Space||(tg&&!yielding)||Math.hypot(aim.x,aim.y)>.25)fire();
  mpTickP2(dt);netTick(dt);if(typeof pauseHud==='function')pauseHud();
  spawn-=dt;if(spawn<=0&&!NETGHOST){if(mode!=='rush'){const cnt=Math.min(2+Math.floor(wave*.5*diffMul),Math.floor(7*diffMul));for(let i=0;i<cnt;i++)spawnAsura()}spawn=Math.max(.34,1.15-wave*.055)/diffMul}
  let nextWave=1+Math.floor(elapsed/modeWaveRate);if(nextWave>wave){wave=nextWave;toast('ASURA LEGION · WAVE '+wave);if((wave-1)%4===0){const V=VIL[vi()];toast(V.n+' · '+V.s);story('v'+(vi()%5));$('obText').textContent=V.n+' · '+V.s;ring(hero.x,hero.y,V.t,520);shake=8}ring(hero.x,hero.y,'#ffe1a0',420);sound(240,.3,'sine',.04);waveCue();if(!NETGHOST)spawnCitizens(false);if(!NETGHOST&&wave>=4&&wave%3===1&&saints.length&&!asuras.some(e=>e.guru))spawnGuru();if(!NETGHOST&&wave%2===0)spawnSaint();
@@ -2783,7 +2788,7 @@ function update(dt){
  if(boss&&!NETGHOST){const _bt=mpNearestPlayer(boss.x,boss.y);let dx=_bt.x-boss.x,dy=_bt.y-boss.y,d=Math.hypot(dx,dy)||1;let sp=boss.speed;if(boss.pattern==='ten'){let ph=boss.hp<boss.max*.33?2:boss.hp<boss.max*.66?1:0;if(ph>boss.ph){boss.ph=ph;toast(ph===1?'A PERSONA FALLS SILENT':'RAVANA ENRAGED · FINAL PERSONAS');shake=14;ring(boss.x,boss.y,'#ff7182',320);for(let i=0;i<6;i++)spawnAsura()}}if(boss.pattern==='charge'){boss.cd=(boss.cd??3)-dt;boss.st=boss.st||0;if(boss.st===0&&boss.cd<=0){boss.st=1;boss.t=.8}else if(boss.st===1){boss.t-=dt;sp=0;boss.tx=dx/d;boss.ty=dy/d;if(boss.t<=0){boss.st=2;boss.t=.6}}else if(boss.st===2){boss.t-=dt;sp=540;if(boss.t<=0){boss.st=0;boss.cd=4;shake=10;ring(boss.x,boss.y,'#ffb779',200);burst(boss.x,boss.y,'#ffb779',30,240)}}}if(boss.pattern==='blink'){boss.cd=(boss.cd??3)-dt;if(boss.cd<=0){boss.cd=4;ring(boss.x,boss.y,'#b9a2ff',120);burst(boss.x,boss.y,'#b9a2ff',16,200);boss.x=clamp(hero.x+rand(-280,280),100,map.w-100);boss.y=clamp(hero.y+rand(-280,280),100,map.h-100);ring(boss.x,boss.y,'#b9a2ff',170);boss.attack=Math.min(boss.attack,.3)}}
  if(boss.pattern==='stomp'){boss.cd=(boss.cd??3)-dt;if(boss.cd<=0&&!boss.sw){boss.sw=.8;boss.cd=4}if(boss.sw>0){boss.sw-=dt;sp=0;if(boss.sw<=0){boss.sw=0;shake=14;ring(boss.x,boss.y,'#ffd28a',230);burst(boss.x,boss.y,'#ffd28a',34,260);if(dist(boss,hero)<230&&invuln<=0&&divine?.effect!=='shield'){hero.hp-=28;invuln=.6}}}}
  boss.x+=(boss.st===2?boss.tx:dx/d)*sp*dt;boss.y+=(boss.st===2?boss.ty:dy/d)*sp*dt;boss.phase+=dt;boss.hit=Math.max(0,boss.hit-dt);boss.attack-=dt;if(d<boss.r+_bt.r+5&&(_bt===hero?invuln<=0:_bt.down<=0)){const bd=(divine?.effect==='shield'?4:boss.st===2?70:25)*dt;if(_bt===hero)hero.hp-=bd;else mpHurt(_bt,bd);shake=3}if(boss.attack<=0){boss.attack=boss.pattern==='ten'?3.3-boss.ph*.8:2.5;for(let i=0;i<(boss.pattern==='ten'?12+boss.ph*4:8);i++){let a=i*TAU/(boss.pattern==='ten'?12+boss.ph*4:8);shots.push({x:boss.x,y:boss.y,vx:Math.cos(a)*170,vy:Math.sin(a)*170,r:8,life:3,damage:boss.pattern==='ten'?8:10,color:'#ff7c72',kind:'enemy',hit:[]})}burst(boss.x,boss.y,'#ff8b74',10,120)}}
- for(const s of [...shots]){if((s.kind==='serpent'||s.kind==='narayana'||s.seek)&&(!s.delay||(s.delay-=dt)<=0)){let t=asuras.reduce((m,e)=>!m||dist(s,e)<dist(s,m)?e:m,null)||boss;if(t){let a=Math.atan2(t.y-s.y,t.x-s.x),cur=Math.atan2(s.vy,s.vx),df=Math.atan2(Math.sin(a-cur),Math.cos(a-cur)),n=cur+clamp(df,-(s.turn||5)*dt,(s.turn||5)*dt),sp=Math.hypot(s.vx,s.vy);s.vx=Math.cos(n)*sp;s.vy=Math.sin(n)*sp}if(Math.random()<.6)burst(s.x,s.y,s.color,1,25)}(s.tr||(s.tr=[])).push({x:s.x,y:s.y});if(s.tr.length>8)s.tr.shift();s.x+=s.vx*dt;s.y+=s.vy*dt;s.life-=dt;if(s.kind==='enemy'){if(dist(s,hero)<hero.r+s.r&&invuln<=0){hero.hp-=s.damage*(divine?.effect==='shield'?.3:1);s.life=0;burst(s.x,s.y,'#ff8b74',8)}else if(mp.p2&&mp.p2.down<=0&&dist(s,mp.p2)<mp.p2.r+s.r){mpHurt(mp.p2,s.damage);s.life=0;burst(s.x,s.y,'#ff8b74',8)}}else{for(const e of [...asuras])if(!s.hit.includes(e)&&dist(s,e)<s.r+e.r){s.hit.push(e);
+ for(const s of [...shots]){if(!s.enemy&&(s.kind==='serpent'||s.kind==='narayana'||s.seek)&&(!s.delay||(s.delay-=dt)<=0)){let t=asuras.reduce((m,e)=>!m||dist(s,e)<dist(s,m)?e:m,null)||boss;if(t){let a=Math.atan2(t.y-s.y,t.x-s.x),cur=Math.atan2(s.vy,s.vx),df=Math.atan2(Math.sin(a-cur),Math.cos(a-cur)),n=cur+clamp(df,-(s.turn||5)*dt,(s.turn||5)*dt),sp=Math.hypot(s.vx,s.vy);s.vx=Math.cos(n)*sp;s.vy=Math.sin(n)*sp}if(Math.random()<.6)burst(s.x,s.y,s.color,1,25)}(s.tr||(s.tr=[])).push({x:s.x,y:s.y});if(s.tr.length>8)s.tr.shift();s.x+=s.vx*dt;s.y+=s.vy*dt;s.life-=dt;if(s.kind==='enemy'||s.enemy){if(dist(s,hero)<hero.r+s.r&&invuln<=0){hero.hp-=s.damage*(divine?.effect==='shield'?.3:1);s.life=0;burst(s.x,s.y,'#ff8b74',8)}else if(mp.p2&&mp.p2.down<=0&&dist(s,mp.p2)<mp.p2.r+s.r){mpHurt(mp.p2,s.damage);s.life=0;burst(s.x,s.y,'#ff8b74',8)}}else{for(const e of [...asuras])if(!s.hit.includes(e)&&dist(s,e)<s.r+e.r){s.hit.push(e);
 /* ONLINE DAMAGE AUTHORITY.
    The host owns enemy health. A guest that also applies damage locally drifts
    out of sync immediately: it sees kills the host never registered, and the
@@ -2952,9 +2957,20 @@ function drawHuman(x,y,aim,scale,body,trim,style='hero',time=0,sq=0){
  c.restore();
 }
 /* ===== unlock progression + unique sprites ===== */
-const isUnlocked=i=>[1,1,prog.bk>=1,prog.bk>=2,prog.ck>=1,prog.bk>=3,prog.ck>=2][i];
-function onBossDown(b){runBosses++;if(b&&runSlain.indexOf(b.name)<0)runSlain.push(b.name);const was=astras.map((_,i)=>isUnlocked(i));ACCT.mutate(function(d){d.prog.bk++;if(!b.aid)d.prog.ck++;prog=d.prog})
- const n=astras.filter((_,i)=>!was[i]&&isUnlocked(i)).map(a=>a.name);
+// Boss counters are loaned only for the current fight, never saved to the account.
+const hasPermanentAstra=i=>!![1,1,prog.bk>=1,prog.bk>=2,prog.ck>=1,prog.bk>=3,prog.ck>=2,1,1][i];
+const isLoanedAstra=i=>!!(astras[i]&&boss&&boss.vidya&&boss.vidya.c===astras[i].name&&!hasPermanentAstra(i));
+const isUnlocked=i=>hasPermanentAstra(i)||isLoanedAstra(i);
+let weaponLoanKey='';
+function syncWardWeapons(){
+ const key=boss&&boss.vidya?boss.vidya.c:'';
+ if(key===weaponLoanKey)return;
+ weaponLoanKey=key;
+ if(!isUnlocked(astraIndex)){astraIndex=0;$('astraName').textContent=astras[0].short}
+ renderWeapons();
+}
+function onBossDown(b){runBosses++;if(b&&runSlain.indexOf(b.name)<0)runSlain.push(b.name);const was=astras.map((_,i)=>hasPermanentAstra(i));ACCT.mutate(function(d){d.prog.bk++;if(!b.aid)d.prog.ck++;prog=d.prog})
+ const n=astras.filter((_,i)=>!was[i]&&hasPermanentAstra(i)).map(a=>a.name);
  setTimeout(()=>{if(n.length){toast('UNLOCKED · '+n.join(' · '));sound(660,.4,'triangle',.05);novas.push({x:hero.x,y:hero.y,t:0,life:1});gold=.6;renderWeapons()}else if(b.aid&&!isUnlocked(6))toast('DIVINE AID USED · NO BRAHMA/NARAYANA PROGRESS')},1500)}
 const _e=(x,y,rx,ry,f)=>{c.fillStyle=f;c.beginPath();c.ellipse(x,y,rx,ry,0,0,TAU);c.fill()},_l=(a,b,d,e,col,w=2)=>{c.strokeStyle=col;c.lineWidth=w;c.beginPath();c.moveTo(a,b);c.lineTo(d,e);c.stroke()},_p=(pts,f)=>{c.fillStyle=f;c.beginPath();pts.forEach((p,i)=>i?c.lineTo(p[0],p[1]):c.moveTo(p[0],p[1]));c.closePath();c.fill()};
 function kit(x,y,ang,sc,type,t){c.save();c.translate(x,y);c.rotate(ang);c.scale(sc,sc);c.lineCap='round';const w=Math.sin(t*8)*2;
@@ -4137,9 +4153,9 @@ function start(){
  /* the opening chapter: this was authored but nothing ever called it */
  setTimeout(()=>{try{story('v0')}catch(e){}},520);   // queued behind the coach tour if one starts
  {const h=$('help');if(h)h.textContent=device.touch
-   ?'DRAG LEFT PAD TO MOVE · DRAG RIGHT PAD TO AIM & CAST · 1–7 / STRIP SELECTS ASTRA · DASH BUTTON DODGES · DIVINE AID BUTTON CALLS A GOD'
-   :(device.pad?'GAMEPAD / KEYBOARD: WASD MOVE · MOUSE OR RIGHT STICK AIM · CLICK OR SPACE CAST · 1–7 SELECT ASTRA · SHIFT DASH · , . OR RIGHT-DRAG TO ORBIT · Q DIVINE AID'
-   :'WASD MOVE · MOUSE AIM · CLICK / SPACE CAST · 1–7 SELECT ASTRA · STAND STILL TO EMPOWER NARAYANA · BOSSES UNLOCK ASTRAS · Q DIVINE HELPLINE · SHIFT DASH · , . ORBIT THE CAMERA')}
+   ?'DRAG LEFT PAD TO MOVE · DRAG RIGHT PAD TO AIM & CAST · 1–9 / STRIP SELECTS ASTRA · DASH BUTTON DODGES · DIVINE AID BUTTON CALLS A GOD'
+   :(device.pad?'GAMEPAD / KEYBOARD: WASD MOVE · MOUSE OR RIGHT STICK AIM · CLICK OR SPACE CAST · 1–9 SELECT ASTRA · SHIFT DASH · , . OR RIGHT-DRAG TO ORBIT · Q DIVINE AID'
+   :'WASD MOVE · MOUSE AIM · CLICK / SPACE CAST · 1–9 SELECT ASTRA · STAND STILL TO EMPOWER NARAYANA · BOSSES UNLOCK ASTRAS · Q DIVINE HELPLINE · SHIFT DASH · , . ORBIT THE CAMERA')}
  toast('THE ASTRAS AWAKEN'+(device.touch?' · TOUCH CONTROLS':' · '+ (device.pad?'GAMEPAD READY':'KEYBOARD + MOUSE')));sound(520,.25,'sine',.04)}
 /* ===== HOW TO PLAY: guide pages with live sprites + interactive coach tour ===== */
 let storyQ=null;
@@ -4166,8 +4182,8 @@ const CIT=['man','woman','child','elder','sadhu'],SOLD=[['fire','#ff9a48'],['wat
 const ENM=[['ASURA RAIDER','Basic foot soldier',{},`Hunts you, or raids the temple, citizens and rishis. Comes in many numbers: thin them with fast astras.`],['RAKSHASA GUARD','Heavy brute',{brute:1},`Slow, tough and hits hard; drops healing more often. Use Varuna to slow it and kite.`],['ARCHER','Ranged',{archer:1},`Keeps its distance and shoots. Dash in or use homing astras (Naga, Narayana).`],['ASURA SENTINEL','Armoured · wave 3+',{armor:1},`Twice the health and takes reduced damage. Save your heavy astras (Brahma, Vajra) for these.`],['VETALA BOMBER','Fast · wave 3+',{bomb:1},`Fragile and quick, it explodes on contact. Kill it at range.`],['ASURA SHAMAN','Healer · wave 4+',{heal:1},`Heals nearby Asuras. Kill it first; its green ring marks it.`],['WINGED YAKSHA','Flier · wave 5+',{fly:1},`Faster and flies in once your temple has rishis. Wind and lightning catch it best.`],
  ['SIEGE RAM','Armoured · wave 6+',{siege:1},`A tougher, slower raider. Defeat it before it reaches its target.`]];
 const BOS=[['TATAKA','THE POISON RAKSHASI',34,`Stomps and crushes. First warlord. In Story she can appear on wave 2.`],['KHARA','GENERAL OF THE DANDAKA ARMY',33,`Rains flame and leads archers.`],['MAHISHASURA','THE BUFFALO DEMON',36,`Charges in straight lines: sidestep and dash.`],['MARICHA','THE GOLDEN DECEIVER',30,`The golden deer: very fast charges.`],['KUMBHAKARNA','THE SLEEPLESS GIANT',44,`A giant with a huge club: slow, enormous hits.`],['NARAKASURA','THE TYRANT OF PRAGJYOTISHA',35,`Flame attacks; his army includes archers.`],['INDRAJIT','THE MASTER OF ILLUSION',32,`Blinks around the battlefield and fires at you.`],['RAVANA','THE TEN-HEADED KING',36,`His inner personas fall silent as he weakens.`],['SIMHIKA','THE SHADOW RAKSHASI',33,`A swift warlord who blinks around the battlefield.`],['ATIKAYA','THE UNBREAKABLE BULWARK',42,`A slow, powerful warlord with a stomping attack.`],['SURPANAKHA','THE SILVER TONGUE',30,`A fast warlord who charges at you.`],['AHIRAVANA','THE SERPENT BENEATH',38,`A warlord who attacks with flame.`]];
-const ASD=[`Fast blazing bolt that bursts on impact. A reliable all-rounder.`,`A wave of binding water that slows Asuras. Great for kiting brutes.`,`Rapid wind blades. With the Twin Winds boon it fires a fan of three.`,`A thunderbolt that chains between nearby enemies. Crowd breaker.`,`A slow cosmic burst with a huge impact. Rare and devastating.`,`Homing serpents that hunt the nearest Asura. Never miss.`,`A ring of homing divine missiles in every direction. Stand still to empower it (+10 missiles, +40% damage).`];
-const ASU=[`Available from the start`,`Available from the start`,`Defeat 1 boss`,`Defeat 2 bosses`,`Defeat 1 boss WITHOUT calling divine aid during that fight`,`Defeat 3 bosses`,`Defeat 2 bosses WITHOUT divine aid`];
+const ASD=[`Fast blazing bolt that bursts on impact. A reliable all-rounder.`,`A wave of binding water that slows Asuras. Great for kiting brutes.`,`Rapid wind blades. With the Twin Winds boon it fires a fan of three.`,`A thunderbolt that chains between nearby enemies. Crowd breaker.`,`A slow cosmic burst with a huge impact. Rare and devastating.`,`Homing serpents that hunt the nearest Asura. Never miss.`,`A ring of homing divine missiles in every direction. Stand still to empower it (+10 missiles, +40% damage).`,`A swift winged strike. Counters Nagastra wards.`,`A binding bolt that slows enemies. Counters Manavastra wards.`];
+const ASU=[`Available from the start`,`Available from the start`,`Defeat 1 boss`,`Defeat 2 bosses`,`Defeat 1 boss WITHOUT calling divine aid during that fight`,`Defeat 3 bosses`,`Defeat 2 bosses WITHOUT divine aid`,`Available from the start`,`Available from the start`];
 function card(cv,title,sub,txt,tags,wide){const d=document.createElement('div');d.className='hc'+(wide?' w':'');if(cv)d.appendChild(cv);const b=document.createElement('div');b.innerHTML='<b>'+title+'</b>'+(sub?'<small>'+sub+'</small>':'')+(txt?'<p>'+txt+'</p>':'')+(tags||[]).map(t=>'<span class="tg '+t[1]+'">'+t[0]+'</span>').join('');d.appendChild(b);return d}
 const grid=cs=>{const g=document.createElement('div');g.className='hgrid';cs.forEach(x=>g.appendChild(x));return g},hp=h=>{const d=document.createElement('div');d.className='hp';d.innerHTML=h;return d};
 const PAGES=[['START',()=>[hp(`<b>The goal.</b> The temple city of Bharatakshetra is under siege. You are a Karna-like guardian: protect the <b>temple</b>, the <b>citizens</b> and the <b>rishis</b> from endless Asura waves. In Story, a warlord can arrive on every even-numbered wave.
@@ -4176,7 +4192,7 @@ const PAGES=[['START',()=>[hp(`<b>The goal.</b> The temple city of Bharatakshetr
 ['CONTROLS',()=>[hp(`<h4>TOUCH</h4>`),grid([card(null,'LEFT STICK','Move','Drag to walk. The farther you push, the faster you go.'),card(null,'RIGHT STICK','Aim & cast','Hold to aim and fire. With AUTO-AIM on (Pause menu) you also fire at the nearest enemy automatically.'),card(null,'WEAPON BAR','Switch astra','Tap an astra to equip it. 🔒 means locked: see the Unlocks tab.'),card(null,'DASH','Escape','Blinks you 150 px forward and makes you invulnerable for 0.5 s. Recharges in 2.4 s.'),card(null,'DIVINE AID','Call a god','Only works when the Divine Favour bar says READY. Choose a god; their mantra plays and they arrive.'),card(null,'ULTIMATE','Shadow heroes','Appears after you slay 3 bosses. Summons shadow copies of you, one per astra, for 20 s. Recharges in 70 s. They also rescue citizens.'),card(null,'PAUSE','Settings','Pause, toggle auto-aim, haptics, music, left-handed layout, performance mode, fullscreen, and replay this guide.')]),hp(`<h4>KEYBOARD & MOUSE</h4><ul><li><b>WASD / arrows</b> move · <b>mouse</b> aim · <b>click / Space</b> cast</li><li><b>1–7</b> select astra · <b>Q</b> divine aid · <b>U</b> ultimate · <b>Shift</b> dash · <b>P / Esc</b> pause</li></ul>`)]],
 ['ALLIES',()=>[grid([card(mc(110,130,heroDraw,1.2,.8),'THE GUARDIAN','You','A golden-armoured archer (kavacha, kundalas, sun halo) wielding celestial astras. Dash, cast, and keep the temple alive.'),card(row(CIT.map(k=>t=>drawCitizen({x:0,y:-12,type:k,seed:3,rescued:false,fl:false})),74),'CITIZENS','Man · woman · child · elder · sadhu','Asuras hunt them. Touch a citizen in peril to rescue them: +100 score, +18 Divine Favour, a little healing. They run to the temple. Every 5 rescues grants a free boon.',[['RESCUE = TOUCH','in']],true),card(mc(110,130,t=>drawSaint({x:0,y:-12,hp:60,max:60,seed:1}),1.6,.8),'RISHI','Sage of the temple','You start with 3 (a new one joins every 2nd wave, max 5). His mantra slows nearby Asuras, restores Divine Favour, trains Shishya and heals the temple. They regenerate when not under attack. The Asuraguru targets them.'),card(row(SOLD.map((s,i)=>t=>drawSoldier({x:0,y:-14,seed:i,ast:{kind:s[0],color:s[1]},fl:false,fa:0,cd:0,cmax:1})),56),'SHISHYA SOLDIERS','Citizen → warrior','A rescued citizen who stays near the temple while a rishi lives trains for about 10 s (faster with more rishis) and becomes a soldier armed with a random astra. There is no limit on soldiers. They fight, defend, and rescue citizens. Divine aid heals and boosts them.',[['NEEDS: RESCUE + RISHI','in']],true)])]],
 ['ENEMIES',()=>[grid(ENM.map(e=>card(mc(110,120,t=>drawAsura({x:0,y:-18,phase:t*.6,hit:0,vi:1,sd:1,...e[2]}),e[2].brute?1.25:1.5,.86),e[0],e[1],e[3])).concat([card(mc(110,120,t=>{drawGuru&&drawGuru({x:0,y:-14,phase:t,hit:0,slow:0,r:16,hp:1,max:1,guru:1,age:9})},.8,.83),'ASURAGURU','Dark teacher','Can arrive from wave 4 when a rishi is alive. He attacks rishis and the temple shield and summons Asuras.')])),hp(`<h4>WARLORDS · STORY: EVEN WAVES · ENDLESS: EVERY WAVE</h4>`),grid(BOS.map(b=>{const sc=b[2]/16*.5;return card(mc(130,150,t=>drawBossSprite({name:b[0],x:0,y:-46*sc,r:b[2],ph:0}),.68,.86),b[0],b[1],b[3])})),hp(`Killing a boss refills your Divine Favour and counts toward astra unlocks. <b>Avoid calling divine aid during a boss fight</b> if you want a "clean kill".`)]],
-['ASTRAS',()=>[hp(`You carry 7 astras. Two are ready at the start; the rest unlock by slaying bosses.`),hp(`<h4>PRATYASTRA — ANSWERING A WARLORD'S ASTRA</h4>Every warlord now carries one astra from the codex, shown under its name. While that astra stands, the warlord is <b>warded</b>: nothing you cast can touch it. The only way through is its <b>pratyastra</b> — the counter the tradition records. The ward tells you which one you need the moment it rises. Fire answers water: <b>Varunastra</b> is broken by <b>Agneyastra</b>. The serpent weapons are answered only by <b>Garudastra</b>, the bird above the snakes. The <b>Narayanastra</b> has no counter at all: it can only be survived by <b>sharanagati</b> — stand still and stop casting, and it is pacified. Read the warlord's astra in the <b>ASTRADHYAYA</b> codex on the start menu.`),hp(`<h4>UPASAMHARA — THE RECALL</h4>In the Nitiprakasika, 50 of the 94 released astras are <i>upasamhara</i>: the art of withdrawing what you released. Drona taught Ashwatthama the Brahmashira but withheld its recall. Here the same rule bites: the blue <b>UPASAMHARA</b> bar charges every time you cast or move. Left unanswered it fills, and the astra <b>turns in your hand</b> — it cannot be cast for a few seconds and it costs you health. Hold <b>R</b> to withdraw it. Withdrawing freely is mastery; casting without ever recalling is how a weapon stops being protection and becomes destruction.`),hp(`You carry 7 astras. Two are ready at the start; the rest unlock by slaying bosses. Bosses slain: <b>${prog.bk}</b> · clean kills (no divine aid): <b>${prog.ck}</b>.`),grid(astras.map((a,i)=>card(mc(110,100,spr(a.kind,a.color),1.1,.6),a.name,'Key '+(i+1)+' · '+a.short,ASD[i],[[isUnlocked(i)?'UNLOCKED':'LOCKED','ok lk'.split(' ')[isUnlocked(i)?0:1]],[ASU[i].toUpperCase(),'in']]))),hp(`<h4>ULTIMATE</h4>Unlocks after <b>3 boss kills</b> (${bossKills>=3||prog.bk>=3?'unlocked in this run once you slay them again if needed':'locked'}). Key <b>U</b> or the ULTIMATE button. Cooldown 70 s.`)]],
+['ASTRAS',()=>[hp(`You carry 9 astras. Agni, Varuna, Garuda and Manava are ready at the start; the others unlock through boss victories.`),hp(`<h4>PRATYASTRA — ANSWERING A WARLORD'S ASTRA</h4>Every warlord now carries one astra from the codex, shown under its name. While that astra stands, the warlord is <b>warded</b>: nothing you cast can touch it. Answer a ward with its <b>pratyastra</b>. A locked counter is loaned for that fight only (marked *); it does not change account progress. Wards with no counter except Narayanastra lapse after 9 seconds and return after 6 seconds. The ward tells you which one you need the moment it rises. Fire answers water: <b>Varunastra</b> is broken by <b>Agneyastra</b>. The serpent weapons are answered only by <b>Garudastra</b>, the bird above the snakes. The <b>Narayanastra</b> has no counter at all: it can only be survived by <b>sharanagati</b> — stand still and release the aim and cast controls; auto-fire pauses until it is pacified. Read the warlord's astra in the <b>ASTRADHYAYA</b> codex on the start menu.`),hp(`<h4>UPASAMHARA — THE RECALL</h4>In the Nitiprakasika, 50 of the 94 released astras are <i>upasamhara</i>: the art of withdrawing what you released. Drona taught Ashwatthama the Brahmashira but withheld its recall. Here the same rule bites: the blue <b>UPASAMHARA</b> bar charges every time you cast or move. Left unanswered it fills, and the astra <b>turns in your hand</b> — it cannot be cast for a few seconds and it costs you health. Hold <b>R</b> to withdraw it. Withdrawing freely is mastery; casting without ever recalling is how a weapon stops being protection and becomes destruction.`),hp(`You carry 9 astras. Agni, Varuna, Garuda and Manava are ready at the start; the others unlock through boss victories. Bosses slain: <b>${prog.bk}</b> · clean kills (no divine aid): <b>${prog.ck}</b>.`),grid(astras.map((a,i)=>card(mc(110,100,spr(a.kind,a.color),1.1,.6),a.name,'Key '+(i+1)+' · '+a.short,ASD[i],[[isUnlocked(i)?'UNLOCKED':'LOCKED','ok lk'.split(' ')[isUnlocked(i)?0:1]],[ASU[i].toUpperCase(),'in']]))),hp(`<h4>ULTIMATE</h4>Unlocks after <b>3 boss kills</b> (${bossKills>=3||prog.bk>=3?'unlocked in this run once you slay them again if needed':'locked'}). Key <b>U</b> or the ULTIMATE button. Cooldown 70 s.`)]],
 ['DIVINE AID',()=>[hp(`<b>Divine Favour</b> starts full. Spend it by pressing <b>Q</b> / the DIVINE AID button, then choose a god. A real mantra plays, then the deity arrives for <b>12 s</b> (longer with boons) and fights beside you. The favour then refills.
 <ul><li>+2.5 per Asura slain · +18 per citizen rescued · +0.5 per second per rishi · healing pickups · a boss kill refills it fully.</li><li>After a god leaves there is a 32 s cooldown.</li><li>Soldiers and shadow heroes get the same boost and protection as you.</li></ul>`),grid(gods.map(g=>card(mc(120,150,t=>drawDeity({effect:g.effect,x:0,y:-46,color:g.color,a:0,mv:0,atk:0}),.68,.84),g.name,g.title,g.desc,[[g.mantra.seed,'in']])))]],
 ['BOONS',()=>[hp(`<b>Level-ups.</b> Killing Asuras fills Astra Mastery. At each level you choose <b>1 of 3 boons</b>. Boons stack up to their limit and reset every run. Boons for your <i>current</i> astra appear more often.
@@ -4322,7 +4338,7 @@ function closeHow(){howOpen=false;if(tutRaf){cancelAnimationFrame(tutRaf);tutRaf
 function mmRect(){const sm=W<=760||H<=500,mw=sm?96:116,mh=sm?68:82;return{left:W-mw-(sm?9:14),top:sm?(H>500?116:66):H-mh-14,width:mw,height:mh}}
 function buildSteps(){const T=$('mobile').style.display==='block',S=[{t:'WELCOME, GUARDIAN',x:'This quick tour shows every control. Protect the temple, rescue citizens and slay the Asuras. Tap NEXT.'},{sel:'.stats',t:'BATTLE STATS',x:'Wave, time, Asuras fallen and the astra you hold. In Story, a warlord can arrive on every even-numbered wave.'},{sel:'#bottom',t:'YOUR BARS',x:'VITALITY is your health. DIVINE FAVOUR fills as you fight; when READY you can call a god. ASTRA MASTERY fills with kills and gives you boons.'},{sel:'#objective',t:'OBJECTIVE LINE',x:'TEMPLE health %, RISHIS alive, SAVED citizens, PERIL (citizens in danger) and LOST. If the temple reaches 0 you lose.'},{rect:mmRect,t:'MINIMAP',x:'Yellow = you · red = Asuras · white = boss · green = citizens in peril · gold = temple. Rescue the green dots!'}];
  if(T)S.push({sel:'#leftPad',t:'MOVE',x:'Drag the left stick to walk. Buildings block you, so use the roads.'},{sel:'#rightPad',t:'AIM & CAST',x:'Hold the right stick to aim and fire your astra. Auto-aim also fires at the nearest enemy (toggle in Pause).'},{sel:'#weaponBar',t:'ASTRAS',x:'Tap to switch astra. 🔒 astras unlock by slaying bosses: see the guide for each rule.'},{sel:'#dashBtn',t:'DASH',x:'Blink forward and be invulnerable for half a second. Recharges in about 2 seconds.'},{sel:'#divineBtn',t:'DIVINE AID',x:'When Divine Favour is READY, tap this and choose a god. A mantra plays and the deity fights beside you, boosting your soldiers too.'},{sel:'#ultBtn',show:1,t:'ULTIMATE',x:'Unlocks after you slay 3 bosses. Summons shadow heroes armed with all your astras for 20 seconds. They also rescue citizens.'},{sel:'#pauseBtn',t:'PAUSE & HELP',x:'Settings, left-handed layout, and HOW TO PLAY: replay this guide any time.'});
- else S.push({t:'MOVE · AIM · CAST',x:'WASD / arrows to move, mouse to aim, click or Space to cast. Press 1–7 to switch astras.'},{t:'ABILITIES',x:'Shift = dash (brief invulnerability) · Q = divine aid when READY · U = ultimate (after 3 boss kills) · P / Esc = pause.'});
+ else S.push({t:'MOVE · AIM · CAST',x:'WASD / arrows to move, mouse to aim, click or Space to cast. Press 1–9 to switch astras.'},{t:'ABILITIES',x:'Shift = dash (brief invulnerability) · Q = divine aid when READY · U = ultimate (after 3 boss kills) · P / Esc = pause.'});
  S.push({t:'RESCUE · PROTECT · SURVIVE',x:'Touch citizens in peril to rescue them; rishis train them into soldiers. Slay bosses to unlock astras. Good luck, guardian!'});return S}
 function coachShow(){const S=coachSteps[coachI],tip=$('cTip'),sp=$('cSpot');if(coachShow.prev)coachShow.prev();coachShow.prev=null;let r=null;
  if(S.rect)r=S.rect();else if(S.sel){const el=document.querySelector(S.sel);if(el){if(S.show&&getComputedStyle(el).display==='none'){const o=el.style.display;el.style.display='block';coachShow.prev=()=>{el.style.display=o}}if(el.offsetParent!==null||getComputedStyle(el).position==='fixed'){const b=el.getBoundingClientRect();if(b.width>0)r={left:b.left,top:b.top,width:b.width,height:b.height}}}}
@@ -4362,7 +4378,7 @@ addEventListener('keydown',e=>{keys[e.code]=true;
  /* C cycles the co-op camera. Only in an online match -- single player has one
     player and the camera stays welded to them. */
  if(e.code==='KeyC'&&mp.on&&mp.mode==='online'&&active){mpViewCycle();return}
- if(e.code==='KeyP'||e.code==='Escape')togglePause();if(e.code==='KeyU')ultimate();if(['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code))e.preventDefault();if(e.code.startsWith('Digit')&&+e.code.slice(5)>=1&&+e.code.slice(5)<=7)selectAstra(+e.code.slice(5)-1);if(e.code==='KeyQ')divineCall();
+ if(e.code==='KeyP'||e.code==='Escape')togglePause();if(e.code==='KeyU')ultimate();if(['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code))e.preventDefault();if(e.code.startsWith('Digit')&&+e.code.slice(5)>=1&&+e.code.slice(5)<=9)selectAstra(+e.code.slice(5)-1);if(e.code==='KeyQ')divineCall();
  if(e.code==='KeyD'&&e.ctrlKey){e.preventDefault();openDiff()}if(e.code==='ShiftLeft'||e.code==='ShiftRight')dash()});
 addEventListener('keyup',e=>keys[e.code]=false);
 canvas.addEventListener('pointermove',e=>{if(e.pointerType==='touch'){if(!autoAim){autoAim=true;syncSet()}return}if(e.pointerType==='mouse'){mouse.active=true;autoAim=autoAim&&false}mouse.x=e.clientX;mouse.y=e.clientY});
