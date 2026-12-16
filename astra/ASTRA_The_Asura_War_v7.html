@@ -1196,7 +1196,7 @@ function pollPad(){
  const dz=v=>Math.abs(v)<.22?0:v;
  const lx=dz(gp.axes[0]||0),ly=dz(gp.axes[1]||0),rx=dz(gp.axes[2]||0),ry=dz(gp.axes[3]||0);
  move.x=lx;move.y=ly;
- if(Math.hypot(rx,ry)>.25){aim.x=rx;aim.y=ry;if(!autoAim)autoAim=true}
+ if(Math.hypot(rx,ry)>.25){aim.x=rx;aim.y=ry}else{aim.x=0;aim.y=0}
  const b=i=>gp.buttons[i]&&gp.buttons[i].pressed;
  const edge=(k,on)=>{if(on&&!padPrev[k]){padPrev[k]=1;return true}if(!on)padPrev[k]=0;return false};
  if(edge('a',b(0)))fire();
@@ -4381,7 +4381,8 @@ addEventListener('keydown',e=>{keys[e.code]=true;
  if(e.code==='KeyP'||e.code==='Escape')togglePause();if(e.code==='KeyU')ultimate();if(['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code))e.preventDefault();if(e.code.startsWith('Digit')&&+e.code.slice(5)>=1&&+e.code.slice(5)<=9)selectAstra(+e.code.slice(5)-1);if(e.code==='KeyQ')divineCall();
  if(e.code==='KeyD'&&e.ctrlKey){e.preventDefault();openDiff()}if(e.code==='ShiftLeft'||e.code==='ShiftRight')dash()});
 addEventListener('keyup',e=>keys[e.code]=false);
-canvas.addEventListener('pointermove',e=>{if(e.pointerType==='touch'){if(!autoAim){autoAim=true;syncSet()}return}if(e.pointerType==='mouse'){mouse.active=true;autoAim=autoAim&&false}mouse.x=e.clientX;mouse.y=e.clientY});
+// Pointer movement aims manually when auto-aim is off; it never changes the setting.
+canvas.addEventListener('pointermove',e=>{if(e.pointerType==='touch')return;if(e.pointerType==='mouse')mouse.active=true;mouse.x=e.clientX;mouse.y=e.clientY});
 /* ---- ORBIT INPUT: right-drag a mouse, or two-finger drag on touch ---- */
 let orbOn=false, orbX=0, orbAcc=0, orbHeld=0;
 canvas.addEventListener('pointerdown',e=>{
