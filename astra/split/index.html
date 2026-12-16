@@ -3241,6 +3241,60 @@ function asHead(sk,o={}){_p([[-5.6,-74],[-12.5,-81],[-5.4,-70]],sk[0]);_p([[5.6,
  _p([[-3.2,-67.4],[-2.4,-62.8],[-1.2,-67.4]],'#fff8e8');_p([[3.2,-67.4],[2.4,-62.8],[1.2,-67.4]],'#fff8e8');if(o.stache){_l(-5,-69.6,-1,-69,HK,1.5);_l(5,-69.6,1,-69,HK,1.5)}}
 function asGarb(a,b){_p([[-9,-44],[9,-44],[12,-12],[-12,-12]],_v(-44,-12,a,b));_l(-9,-44,9,-44,'#c9a24a',2.4)}
 function asHorn(sx,col,len=1){c.strokeStyle=col;c.lineWidth=3;c.beginPath();c.moveTo(sx*4,-77);c.quadraticCurveTo(sx*(9+len*3),-80,sx*(8+len*4),-78-12*len);c.stroke()}
+// In-file painted details. Silhouettes and moving weapons remain in their original passes.
+function asuraCostume(k){
+ const metal=k==='sentinel'?'#cbd3da':k==='yaksha'?'#91b9d0':'#c99a58';
+ if(k==='shaman'){
+  _p([[-10,-61],[-6,-63],[-2,-14],[-8,-8],[-14,-15]],'#285f4b');
+  _l(-10,-59,-7,-13,metal,1);_l(8,-59,13,-10,metal,1);
+  for(let i=0;i<5;i++)_e(-8+i*4,-52+Math.abs(i-2)*2,1.3,1.6,'#e8d4b1');
+  _e(0,-48,2.1,2.6,'#8bdca0');
+ }else if(k==='bomb'){
+  for(let i=0;i<4;i++)_l(-7,-59+i*6,7,-55+i*6,'#c2c2b0',1.5);
+  _l(-7,-39,7,-39,'#847e6d',1.3);_l(-8,-25,8,-25,'#bab7a6',1.2);
+ }else{
+  // Riveted layered armour and skirt: restrained shapes keep crowds readable.
+  if(k==='raider'||k==='sentinel'){
+   _p([[-9,-63],[9,-63],[8,-46],[0,-43],[-8,-46]],k==='sentinel'?'#71808b':'#573724');
+   for(let i=0;i<3;i++)_l(-8,-59+i*4,8,-59+i*4,k==='sentinel'?'#b5c0c6':'#a47549',1);
+   _l(-7,-63,7,-45,metal,1.3);_e(0,-52,1.7,1.7,'#d5aa66');
+  }else if(k==='brute'){
+   _l(-8,-61,8,-45,'#553723',3);_l(-8,-61,8,-45,metal,1);
+   for(let i=0;i<5;i++)_e(-8+i*4,-60+Math.abs(2-i)*1.6,1.3,1.5,'#e0cfab');
+   _l(-8,-53,-4,-50,skColor(k),1);_l(5,-55,8,-52,skColor(k),1);
+  }else if(k==='archer'){
+   _l(-8,-62,8,-43,'#a48961',2.2);_l(-8,-62,8,-43,'#d4b789',.7);
+  }else if(k==='yaksha'){
+   _p([[-9,-62],[9,-62],[8,-45],[0,-41],[-8,-45]],'#365d7a');
+   _l(-7,-59,0,-48,'#8ec7c7',1.2);_l(7,-59,0,-48,'#8ec7c7',1.2);_e(0,-49,1.6,2,'#d9b462');
+  }
+  _l(-9,-42,9,-42,metal,1.5);_e(0,-42,2,1.7,'#6b342a');
+  for(let i=0;i<3;i++)_l(-6+i*6,-38,-8+i*8,-15,k==='sentinel'?'#a3adb3':'#ad7951',.8);
+  _l(-11,-13,11,-13,metal,1.1);
+ }
+}
+function skColor(k){return k==='brute'?'#613828':'#412c23'}
+function asuraFinish(k){
+ if(k==='sentinel'){
+  _l(-30,-74,-30,-35,'#d9dfe0',1);_l(-20,-74,-20,-35,'#222f36',1.2);
+  _p([[-25,-68],[-21,-57],[-25,-49],[-29,-57]],'#b78c50');_e(-25,-57,1.5,2,'#f0d99e');
+  for(const y of [-72,-62,-42,-34]){_e(-30,y,.8,.8,'#e1d8ba');_e(-20,y,.8,.8,'#e1d8ba')}
+ }else if(k==='raider'){
+  _arc(-21,-48,6.5,0,TAU,'#d0a46a',.8);_l(-27,-48,-15,-48,'#a37645',1);_l(-21,-54,-21,-42,'#a37645',1);_e(-21,-48,2.1,2.1,'#dbb978');
+ }else if(k==='brute'){
+  for(const sx of [-1,1]){_p([[sx*10,-66],[sx*15,-75],[sx*18,-63],[sx*12,-61]],'#666f78');_l(sx*12,-65,sx*16,-68,'#d4d3c5',1.2)}
+ }else if(k==='archer'){
+  _l(-5,-80,-5,-85,'#e0cf9b',.9);_l(-8,-79,-8,-84,'#e0cf9b',.9);
+  _l(-5,-77,5,-77,'#a184ab',.8);
+ }else if(k==='bomb'){
+  _l(20,-41,30,-41,'#e4a55f',1);_l(25,-46,25,-34,'#e4a55f',1);_e(25,-40,2.1,2.1,'#ea8c4c');
+ }else if(k==='shaman'){
+  _e(0,-85,2.5,2.8,'#dfd1b4');_e(-.8,-85,.5,.6,'#2e241f');_e(.8,-85,.5,.6,'#2e241f');
+  _l(-2,-82,2,-82,'#7c6653',.7);
+ }else if(k==='yaksha'){
+  _l(-6,-80,6,-80,'#e4cb81',1);_e(0,-84,1.7,2,'#73c7d8');
+ }
+}
 function drawAsura(e){if(e.vi===undefined){e.vi=Math.floor(Math.random()*3);e.sd=Math.random()*9}
  const k=e.brute?'brute':e.archer?'archer':e.armor?'sentinel':e.bomb?'bomb':e.heal?'shaman':e.fly?'yaksha':'raider',sk=k==='bomb'?['#d4d6cc','#8a8e84']:k==='shaman'?['#a98a6a','#5a4630']:SKN[e.vi],t=elapsed+e.sd,w=(e.phase||0)*9,s1=Math.sin(w),fc=hero.x<e.x?-1:1,sq=e.hit>0?Math.min(1,e.hit*5):0,
   sc={brute:.66,archer:.5,sentinel:.58,bomb:.5,shaman:.52,yaksha:.54,raider:.5}[k];
@@ -3256,6 +3310,7 @@ function drawAsura(e){if(e.vi===undefined){e.vi=Math.floor(Math.random()*3);e.sd
  if(k==='raider')_p([[-9.5,-64],[9.5,-64],[10,-44],[-10,-44]],_v(-64,-44,'#7a4a2a','#3a2214'));
  if(k==='sentinel'){_p([[-10,-65],[10,-65],[11,-44],[-11,-44]],_v(-65,-44,'#9aa6b4','#4a5460'));for(let i=0;i<3;i++)_l(-9,-60+i*6,9,-60+i*6,'#3a4450',1);_e(-12,-64,5,4,'#8a96a4');_e(12,-64,5,4,'#8a96a4')}
  if(k==='bomb')for(let i=0;i<4;i++)_l(-6,-62+i*4,6,-62+i*4,'#6a6e64',1);
+ asuraCostume(k);
  asHead(sk,{stache:k==='raider'||k==='sentinel'||k==='brute',eye:k==='bomb'?'#ff2a2a':k==='shaman'?'#7aff9a':undefined});
  if(k==='brute'){asHorn(-1,IV,1.3);asHorn(1,IV,1.3);for(const sx of [-1,1])_p([[sx*10,-66],[sx*14,-76],[sx*16,-64]],'#8a8f9a');for(let i=0;i<7;i++){const q=.2+i*(Math.PI-.4)/6;_e(Math.cos(q)*10,-62+Math.sin(q)*8,1.7,2,IV)}}
  else if(k==='raider'){_p([[-6,-77],[-8,-90],[-3,-84],[0,-93],[3,-84],[8,-90],[6,-77]],HK);_l(-6.5,-77,6.5,-77,'#9aa0aa',2.2);asHorn(-1,IV,.6);asHorn(1,IV,.6)}
@@ -3273,6 +3328,7 @@ function drawAsura(e){if(e.vi===undefined){e.vi=Math.floor(Math.random()*3);e.sd
  else if(k==='bomb'){_lm(-11,-60,-22,-36,3.4,sk[0],sk[1]);_lm(11,-60,22,-42,3.4,sk[0],sk[1]);for(const sx of [-1,1]){_l(sx*22,-36,sx*26,-30,'#eee',1.4);_l(sx*22,-38,sx*27,-34,'#eee',1.2)}_e(25,-40,7,8,_g(25,-40,9,'#c87a44','#6a3418'));_l(25,-48,28,-55,'#bbb',1.2);if(Math.sin(t*20)>0)_e(28,-56,2.4,2.4,'#ffd23a');_e(28,-56,1.2,1.2,'#ff6a2a')}
  else if(k==='shaman'){_lm(-11,-60,-18,-52,4,sk[0],sk[1]);_lm(11,-60,19,-56,4,sk[0],sk[1]);_l(21,-2,21,-96,'#5a3a22',2.8);_e(21,-100,5.5,6,IV);_e(19,-101,1.4,1.4,'#1a1010');_e(23,-101,1.4,1.4,'#1a1010');_e(21,-100,1,1,'#7aff9a');c.globalAlpha*=.5+.3*Math.sin(t*3);_arc(0,-44,30+Math.sin(t*3)*3,0,TAU,'#9affc0',1.6);c.globalAlpha=1;for(let i=0;i<5;i++){const q=.3+i*(Math.PI-.6)/4;_e(Math.cos(q)*9,-62+Math.sin(q)*7,1.5,1.7,IV)}}
  else{_lm(-11,-60,-19,-48,4.4,sk[0],sk[1]);_lm(11,-60,19,-52,4.4,sk[0],sk[1]);_l(21,-30,21,-76,'#6a4a2a',2.4);_e(21,-80,6,6,_g(21,-80,8,'#8a96a4','#3a444e'))}
+ asuraFinish(k);
  c.restore()}
 function bossBody(sk,garb,hair){stand(sk[0],sk[1]);if(garb)asGarb(garb[0],garb[1])}
 
@@ -3329,24 +3385,73 @@ function trunk(hi,lo,wt){ const w=wt||1; c.fillStyle=_v(-96,-54,_shade(hi,1.05),
  return {SIG,BOSS,DEVPAL};
 }
 const ART=ARTX(c);
+// Boss ornament is drawn after each distinct body, without touching combat or wards.
+function warlordDetails(n){
+ const gold='#d7b66d',dark='#5c3924',bone='#eee0c2';
+ if(n==='MARICHA'){
+  for(let i=0;i<8;i++)_e(-16+i*4.5,-33+(i%3)*3,1.2,1.4,'#fff1bc');
+  _l(25,-51,30,-49,dark,.8);_e(32,-58,.5,.6,'#fff0c0');
+  return;
+ }
+ if(n==='RAVANA'){
+  _l(-10,-62,10,-62,gold,1);_l(-9,-44,9,-44,gold,1.7);
+  _p([[-7,-61],[7,-61],[5,-46],[0,-43],[-5,-46]],'#8f5c25');
+  _l(-6,-59,6,-59,'#f4d58a',1);_l(-6,-54,6,-54,'#f4d58a',1);_e(0,-51,2.2,2.8,'#ca3142');
+  _p([[-4,-42],[4,-42],[6,-14],[0,-9],[-6,-14]],'#ae2a37');_l(0,-40,0,-13,gold,1);
+  _l(-7,-78,7,-78,'#ffdf87',1.3);_e(0,-86,1.3,1.7,'#e43f51');return;
+ }
+ if(n==='SIMHIKA'){
+  _arc(0,-90,14,Math.PI*1.1,Math.PI*1.9,'#b8a1c7',1.5);_e(0,-104,1.8,2.5,'#dfb0ec');
+  _p([[-11,-71],[0,-60],[11,-71],[7,-59],[0,-54],[-7,-59]],'#87639a');_e(0,-62,2.4,3,'#dcc1e5');return;
+ }
+ if(n==='KHARA'||n==='KUMBHAKARNA'||n==='MAHISHASURA'){
+  // Larger, unique bodies live in ARTX's own coordinate system.
+  _arc(0,-91,17,.2,Math.PI-.2,dark,3);_arc(0,-91,17,.2,Math.PI-.2,gold,1.3);
+  for(let i=0;i<7;i++){const a=.25+i*(Math.PI-.5)/6;_e(Math.cos(a)*17,-91+Math.sin(a)*12,1.6,1.8,i%2?bone:gold)}
+  _e(0,-76,2.6,3.3,n==='MAHISHASURA'?'#c3483f':'#8e4033');
+  for(const sx of [-1,1]){_arc(sx*26,-92,8,Math.PI,TAU,dark,2);_arc(sx*26,-92,8,Math.PI,TAU,gold,1)}
+  return;
+ }
+ if(n==='AHIRAVANA'){
+  for(let i=0;i<5;i++){const x=-12+i*6;_p([[x-2,-84],[x,-88],[x+2,-84],[x,-81]],i%2?'#9dd5a6':'#d4bf70')}
+  _arc(0,-61,10,.2,Math.PI-.2,gold,1.4);_e(0,-52,2,2.4,'#d5ba6d');
+  for(let i=0;i<5;i++)_l(-10+i*5,-38,-8+i*5,-35,'#75c39c',1);return;
+ }
+ if(n==='ATIKAYA'){
+  _p([[-9,-68],[9,-68],[8,-58],[0,-54],[-8,-58]],'#6e644f');
+  _l(-7,-66,7,-66,'#c0ad7d',1.2);_e(0,-61,2,2.5,'#dfa863');
+  for(const x of [-18,-12,12,18])_e(x,-63,1.3,1.3,'#d7c59c');return;
+ }
+ if(n==='SURPANAKHA'){
+  _arc(0,-82,7,.2,Math.PI-.2,'#f2d1db',1);_e(0,-79,1,1.5,'#b52e54');
+  _l(-7,-66,8,-51,'#e6b9c4',1.4);_l(-10,-45,10,-45,'#e0b2c2',1.2);_e(0,-52,2,2,'#eee1d5');return;
+ }
+ // Individual garments keep their original colour; only trim and fastenings are added.
+ _l(-9,-44,9,-44,gold,1.8);_e(0,-44,2.2,1.8,'#c1443a');
+ for(let i=0;i<3;i++)_l(-6+i*6,-40,-8+i*8,-14,gold,.8);
+ _l(-11,-13,11,-13,gold,1.1);
+ _arc(0,-61,9,.25,Math.PI-.25,gold,1.2);
+ for(let i=0;i<5;i++){const a=.3+i*(Math.PI-.6)/4;_e(Math.cos(a)*9,-61+Math.sin(a)*6,1.1,1.3,i%2?bone:gold)}
+ _e(0,-53,1.7,2.2,n==='INDRAJIT'?'#71c4ed':'#cf604c');
+}
 function drawBossSprite(b){const t=elapsed,n=b.name,w=t*9,s1=Math.sin(w),fc=hero.x<b.x?-1:1,sc=b.r/16*.5,sw=Math.sin(t*4)*.2;_sw=s1*7;_l1=Math.max(0,Math.cos(w))*3.5;_l2=Math.max(0,-Math.cos(w))*3.5;
  c.save();c.translate(b.x,b.y+46*sc);if(camYaw)c.rotate(camYaw);c.scale(sc*fc,sc*FUH);c.lineCap='round';_e(0,2,30,8,'#0008');
  if(n==='MARICHA'){const q=w*1.3;for(const [x,p] of [[-14,0],[-8,Math.PI],[10,Math.PI],[16,0]]){const o=Math.sin(q+p)*6;_lm(x,-24,x+o,-3-Math.max(0,Math.cos(q+p))*4,3.4,'#e8c050','#a07a20');_e(x+o,-1,3,2,'#5a3a14')}
   _e(0,-30,26,12,_g(0,-30,26,'#f8d870','#c8941e'));for(let i=0;i<11;i++)_e(-18+i*3.6,-30+Math.sin(i*2.3)*6,1.6,1.6,'#fff6d8');_p([[-26,-34],[-36,-42-Math.sin(t*5)*3],[-28,-28]],'#fff0b8');
   _lm(18,-36,26,-52,7,'#f1c85a','#b88a1e');_e(29,-57,6.4,4.8,_g(29,-57,7,'#f4cf6a','#c89a2a'));_e(34,-56,2.8,2.2,'#ffe9a8');_e(30,-59,1.3,1.3,'#ff3030');_p([[26,-61],[21,-68],[28,-63]],'#e8b84a');_e(29,-63,1.4,1.4,'#7ad0ff');
   c.strokeStyle='#ffe9a8';c.lineWidth=2;c.beginPath();c.moveTo(27,-62);c.lineTo(24,-80);c.moveTo(25.4,-74);c.lineTo(31,-80);c.moveTo(24.6,-70);c.lineTo(19,-76);c.moveTo(30,-62);c.lineTo(33,-78);c.moveTo(31.6,-73);c.lineTo(37,-78);c.stroke();
-  for(let i=0;i<5;i++){c.globalAlpha=.5+.4*Math.sin(t*6+i);_e(-20+i*12,-50+Math.sin(t*3+i)*8,1.6,1.6,'#fff6c0')}c.globalAlpha=1;c.restore();return}
+  for(let i=0;i<5;i++){c.globalAlpha=.5+.4*Math.sin(t*6+i);_e(-20+i*12,-50+Math.sin(t*3+i)*8,1.6,1.6,'#fff6c0')}c.globalAlpha=1;warlordDetails(n);c.restore();return}
  if(n==='RAVANA'){const nh=Math.max(2,10-(b.ph||0)*2),sk=['#d8a050','#8a5a20'];
   for(let i=0;i<nh*2;i++){const q=-Math.PI/2+(i-(nh*2-1)/2)*(2.6/(nh*2)),ex=Math.cos(q)*40,ey=-50+Math.sin(q)*40;_l(Math.cos(q)*8,-52+Math.sin(q)*8,ex,ey,'#b8782e',2.6);_l(ex,ey,ex+Math.cos(q)*9,ey+Math.sin(q)*9,i%2?'#dfe6f2':'#c9a24a',2)}
   stand(sk[0],sk[1]);asGarb('#8a1f2a','#3a0a10');_p([[-10,-65],[10,-65],[11,-44],[-11,-44]],_v(-65,-44,'#f2c14e','#9a6a14'));_e(0,-55,3,3,'#d22');
   for(let i=0;i<nh;i++){const x=(i-(nh-1)/2)*9,y=-82-Math.cos((i-(nh-1)/2)/nh*2.4)*6+(Math.abs(i-(nh-1)/2))*1.5;_e(x,y,4.4,5,_g(x,y,6,'#e0a860','#8a5a20'));_e(x-1.6,y-.6,.8,.8,'#ff3030');_e(x+1.6,y-.6,.8,.8,'#ff3030');_l(x-3,y+2,x+3,y+2,HK,.9);_p([[x-3.4,y-4],[x-2,y-9],[x,y-5],[x+2,y-9],[x+3.4,y-4]],'#f9d85a')}
-  _p([[-7,-77],[-8.5,-94],[-3.5,-88],[0,-100],[3.5,-88],[8.5,-94],[7,-77]],_v(-100,-77,'#fbe58a','#c9921f'));_e(0,-90,1.6,1.6,'#d22');c.restore();return}
+  _p([[-7,-77],[-8.5,-94],[-3.5,-88],[0,-100],[3.5,-88],[8.5,-94],[7,-77]],_v(-100,-77,'#fbe58a','#c9921f'));_e(0,-90,1.6,1.6,'#d22');warlordDetails(n);c.restore();return}
  const C={TATAKA:[['#8aa86a','#3f5a34'],'#c9923f'],KHARA:[['#c05a40','#6a241a'],'#5a2030'],MAHISHASURA:[['#b0683a','#5a2e16'],'#4a2a1a'],KUMBHAKARNA:[['#a0604a','#5a2a1e'],'#6a4a2a'],NARAKASURA:[['#3e4a6e','#1c2240'],'#7a1a24'],INDRAJIT:[['#6a7fb0','#34467a'],'#5a3a90'],SIMHIKA:[['#5a4a6e','#281c3a'],'#7a4a90'],ATIKAYA:[['#a09070','#4a4028'],'#6a5a2a'],SURPANAKHA:[['#c07a8a','#5a2434'],'#a04a5a'],AHIRAVANA:[['#3a8a70','#123a30'],'#1a5a4a']}[n]||[['#b0503a','#6a241a'],'#5a2030'],sk=C[0];
  if(n==='NARAKASURA')_p([[-10,-64],[-26,-30+Math.sin(t*3)*3],[-18,-8],[0,-4],[18,-8],[26,-30+Math.sin(t*3+1)*3],[10,-64]],'#8a1424');
  if(n==='INDRAJIT'){for(let i=0;i<6;i++){c.globalAlpha=.25;_e(-24+i*10+Math.sin(t*2+i)*4,-2+Math.sin(t*3+i)*3,10,5,'#8a6ad0')}c.globalAlpha=1}
  stand(sk[0],sk[1]);
  // warlords with a dedicated body skip the shared silhouette entirely
- if(ART.BOSS[n]){ART.BOSS[n](sk[0],sk[1]);c.restore();return}
+ if(ART.BOSS[n]){ART.BOSS[n](sk[0],sk[1]);warlordDetails(n);c.restore();return}
  if(n==='KUMBHAKARNA')_e(0,-50,17,19,_g(0,-50,19,sk[0],sk[1]));
  asGarb(C[1],'#1a0808');
  if(n!=='MAHISHASURA')asHead(sk,{stache:n!=='TATAKA'&&n!=='NARAKASURA'});
@@ -3410,7 +3515,7 @@ function drawBossSprite(b){const t=elapsed,n=b.name,w=t*9,s1=Math.sin(w),fc=hero
   c.save();c.translate(20,-40);c.rotate(-.4);_l(0,4,0,-40,'#2a6a5a',3);
   _p([[0,-40],[-4,-52],[0,-46],[4,-52]],'#4aa88a');c.restore()}
  else{arm(-11,-60,-19,-50);arm(11,-60,19,-52)}
- c.restore()}
+ warlordDetails(n);c.restore()}
 function drawSoldier(n){const t=elapsed+n.seed,k=n.ast.kind,col=n.ast.color,mv=n.fl?1:0,s1=Math.sin(t*11)*mv,fc=Math.cos(n.fa||0)<-.2?-1:1,rc=n.cmax&&n.cd>n.cmax-.12?1:0,sk=['#d7a574','#9a6a40'];
  c.save();c.translate(n.x,n.y+14);if(camYaw)c.rotate(camYaw);c.scale(.5*fc,.5*FUH);c.lineCap='round';_e(0,1,17,5,'#0007');
  if(k==='wind'){c.strokeStyle='#eefaff';c.lineWidth=3.4;c.globalAlpha=.85;c.beginPath();c.moveTo(-6,-66);c.bezierCurveTo(-18,-64+Math.sin(t*8)*4,-26,-58+Math.sin(t*8+1)*6,-34,-60+Math.sin(t*8+2)*7);c.stroke();c.globalAlpha=1}
@@ -3454,6 +3559,7 @@ function guruTick(e,dt){e.hit=Math.max(0,e.hit-dt);e.slow=Math.max(0,e.slow-dt);
  e.cd-=dt;if(e.cd<=0&&asuras.length<80){e.cd=6;for(let i=0;i<2;i++){spawnAsura();const q=asuras[asuras.length-1];q.x=e.x+rand(-50,50);q.y=e.y+rand(-50,50)}ring(e.x,e.y,'#b06aff',110)}}
 function drawGuru(e){if(offV(e,90))return;c.save();c.globalAlpha=.3+.15*Math.sin(elapsed*5);c.fillStyle='#b06aff';c.beginPath();c.arc(e.x,e.y,34,0,TAU);c.fill();c.restore();drawHuman(e.x,e.y,Math.atan2(hero.y-e.y,hero.x-e.x),1.45,'#4a2b6e','#d9b3ff','asura',e.phase);
  c.strokeStyle='#e8d6a0';c.lineWidth=3;c.beginPath();c.moveTo(e.x+18,e.y+16);c.lineTo(e.x+18,e.y-30);c.stroke();c.fillStyle='#b06aff';c.beginPath();c.arc(e.x+18,e.y-34,5,0,TAU);c.fill();
+ c.save();c.translate(e.x+18,e.y-34);_arc(0,0,6.5,0,TAU,'#e3c78e',1.3);_e(0,0,2,2,'#f1d6ff');_p([[-4,-5],[0,-11],[4,-5]],'#d3b5e6');_l(-4,7,4,7,'#e3c78e',1.3);c.restore();
  if(e.ch){c.save();c.strokeStyle='rgba(190,110,255,.85)';c.lineWidth=3+Math.sin(elapsed*20);c.beginPath();c.moveTo(e.x+18,e.y-34);c.lineTo(e.ch.x,e.ch.y-30);c.stroke();c.restore()}
  c.fillStyle='#2b1624';c.fillRect(e.x-20,e.y-50,40,5);c.fillStyle='#b06aff';c.fillRect(e.x-20,e.y-50,40*e.hp/e.max,5);upText(e.x,e.y-56,()=>{c.fillStyle='#e8d6ff';c.font='bold 9px system-ui';c.textAlign='center';c.fillText('ASURAGURU',e.x,e.y-56);c.textAlign='left'});}
 function soldierTick(dt){const dv=divine?divine.effect:null,spd=dv?(dv==='hanuman'?1.6:dv==='kartikeya'?1.4:dv==='kali'?1.5:1.25):1,dmx=dv?({shield:1.5,chakra:2,durga:2.2,hanuman:1.6,surya:1.6,indra:1.8,kartikeya:2.4,narasimha:2.2,ganesha:1.5,kali:2.4,rama:2,lakshmi:1.4}[dv]||1.5):1,rx=dv==='hanuman'?1.5:dv==='kartikeya'?2:1,take=dv?(dv==='shield'||dv==='ganesha'?0:.3):1,T=map.temple,fresh=civilians.filter(q=>!q.rescued&&!q.dead);
