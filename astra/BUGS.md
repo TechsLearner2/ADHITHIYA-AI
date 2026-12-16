@@ -1073,3 +1073,15 @@ snapshots, guest damage, enemy removal, and the race score/result flow. A frame
 was rendered to verify the partner is visible. **This is not a real PeerJS
 internet test.** Co-op is experimental: some effects and pickups remain local,
 and full two-device reliability has not been verified.
+
+## Cinematic effects removed
+
+Removed the optional cinematic post-processing pass, including bloom pixel
+readbacks, full-screen grading, motion streaks, the combo wheel, and decorative
+atmospheric overlays. The Cinematic FX pause toggle was removed with the feature;
+existing saved toggle settings no longer enable it. Gameplay attack, temple,
+health, and boss warning cues remain.
+
+A rendered browser gameplay frame and pause/resume were checked; the gameplay
+frame made no canvas pixel-readback calls during the observed interval. This is
+not a frame-rate benchmark, and other sources of lag may remain.
