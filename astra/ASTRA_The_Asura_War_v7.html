@@ -4513,6 +4513,8 @@ CH_STATIC={
  fire:(x,y,k,f)=>`<g transform="${T(x,y,k,f)}"><g class="sfl"><path d="M0 0q-11-24 2-40q3 15 13 20q4-10-1-19q19 18 6 39z" fill="#ff7a2a"/><path d="M3-4q-6-14 1-24q2 9 8 12q2-6-1-11q11 11 4 23z" fill="#ffd25a"/></g></g>`,
  stars:(x,y,k,f)=>`<g transform="${T(x,y,k,f)}" class="sgl">`+[0,1,2,3,4,5].map(i=>`<circle class="stw" style="animation-delay:${i*.5}s" cx="${Math.cos(i*1.047)*26}" cy="${Math.sin(i*1.047)*26}" r="1.7" fill="#fff"/>`).join('')+`<circle r="3" fill="#ffe9a8"/></g>`,
 };
+// Story beats use both the animated figures and these smaller scene figures.
+Object.assign(CH,CH_STATIC);
 /* beat-level motion: the camera move already exists, this adds weather + light */
 function beatFX(kind){
  const P={ember:(n,sp)=>Array.from({length:n},(_,i)=>`<circle class="bem" style="animation-delay:${(i*sp).toFixed(2)}s;animation-duration:${(4+i%4*1.4).toFixed(1)}s" cx="${(i*71)%400}" cy="${240+(i%4)*10}" r="${1.2+(i%3)*.5}" fill="#ffb04a"/>`).join(''),
@@ -4557,7 +4559,7 @@ function story(k){const d=SB[k];if(!d||seen[k]||storyOn||ritual||!active)return;
  if(paused)return;
  seen[k]=1;storyOn=paused=true;
  const el=$('story'),out=$('sL'),sv=$('sArt'),cd=$('sCard');let i=0,ci=0,tm=null,au=null,txt='';cd.textContent=d.t;cd.className='';void cd.offsetWidth;cd.className='on';el.className='on';
- const show=()=>{const h=d.s[i],bg=SC[h[0]];const fx={forest:'ember',mist:'fog',fire:'ember',sea:'fog',dawn:'shaft',hills:'sparks',war:'sparks'}[h[0]]||'sparks';sv.innerHTML=art(['',...bg,'',1,h[2].map(a=>CH[a[0]](...a.slice(1))).join('')+beatFX(fx)+beatFX(h[0]==='fire'?'ember':h[0]==='sea'?'rain':'')]);if(sv.firstChild)sv.firstChild.style.animation='fi .9s ease-out,c'+h[1]+' 9s ease-out forwards,cammove 9s linear forwards';$('sT').textContent=h[3];$('sT').style.color=SP[h[3]]||'#ffd98a';
+ const show=()=>{const h=d.s[i],bg=SC[h[0]];const fx={forest:'ember',mist:'fog',fire:'ember',sea:'fog',dawn:'shaft',hills:'sparks',war:'sparks'}[h[0]]||'sparks';sv.innerHTML=art(['',...bg,'',1,h[2].map(a=>{const draw=CH[a[0]];if(typeof draw!=='function'){console.warn('Unknown story figure:',a[0]);return ''}return draw(...a.slice(1))}).join('')+beatFX(fx)+beatFX(h[0]==='fire'?'ember':h[0]==='sea'?'rain':'')]);if(sv.firstChild)sv.firstChild.style.animation='fi .9s ease-out,c'+h[1]+' 9s ease-out forwards,cammove 9s linear forwards';$('sT').textContent=h[3];$('sT').style.color=SP[h[3]]||'#ffd98a';
   /* replay the beat-in animations so each shot lands fresh */
   for(const id of ['sT','sL']){const e2=$(id);e2.style.animation='none';void e2.offsetWidth;e2.style.animation=''}
   try{if(h[5]==='boom')sound(70,.5,'sawtooth',.06);else if(h[5]==='chime')sound(988,.5,'sine',.04)}catch(e){}
