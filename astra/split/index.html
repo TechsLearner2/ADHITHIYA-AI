@@ -2977,6 +2977,117 @@ function wp(k,x,y,a,t){c.save();c.translate(x,y);c.rotate(a);if(k===0){_l(0,6,0,
  else if(k===2){_l(0,4,0,-22,'#dfe6f2',2.2);_l(-3.5,0,3.5,0,'#d9b44a',2)}else if(k===3){_e(0,-5,3.4,5.5,'#f6f0e2');_arc(0,-5,2,0,4,'#c9b88a',.9)}
  else if(k===4){_l(0,6,0,-14,'#c9a24a',2.6);_e(0,-17,4,5.5,'#d9b44a')}else if(k===5){for(let i=0;i<5;i++){const q=-Math.PI/2+(i-2)*.55;_e(Math.cos(q)*4,-5+Math.sin(q)*4,2.3,4,'#f6a6c8')}_e(0,-4,2.4,1.6,'#f2c14e')}
  else if(k===6){_arc(0,-6,12,-1.1,1.1,'#8a5a2a',2);_l(5.4,-11.8,5.4,-.2,'#eee',.7)}else{_e(0,-6,6,7,_g(0,-6,8,'#d9b44a','#7a5a22'))}c.restore()}
+/* Fine Canvas 2D costume and iconography, painted on each deity's own sprite.
+   Keep it in the world-space drawing pass: no images or post-processing. */
+const divineArtStyles={
+  shield:['#bccfe5','#6b8ca6','#ad6e2a','#724116'],
+  chakra:['#8dbef2','#315894','#f7d064','#ba801f'],
+  hanuman:['#edab78','#a85b34','#ac2135','#67152a'],
+  surya:['#f3ba70','#b66a32','#f7cc65','#ad6b22'],
+  indra:['#efd0ac','#b78a66','#719ad9','#31549a'],
+  kartikeya:['#e6af86','#a66d49','#d2484b','#862138'],
+  narasimha:['#efbf74','#ae6f34','#c33939','#7d2028'],
+  ganesha:['#e9b18d','#b46b4b','#f0c35d','#ac711e'],
+  kali:['#7280cb','#343c80','#a82642','#5c102b'],
+  rama:['#80c0d9','#346b8d','#edc767','#ac761e'],
+  lakshmi:['#edbe9e','#b9765d','#d64a77','#8b2044']
+ };
+function finishDivineArt(effect){
+ const p=divineArtStyles[effect];if(!p)return; // Durga has her own complete sprite.
+ const [, ,cloth,deep]=p,gold='#f4d18b',edge='#9f6a2e';
+ c.save();if(effect==='indra')c.translate(0,-12);
+ // Layered drape and woven border, rather than a single flat block of colour.
+ if(effect!=='ganesha'){
+  _p([[-10,-44],[-5,-45],[-3,-25],[-10,-9],[-14,-7]],deep);
+  _p([[-7,-44],[8,-44],[13,-6],[7,-3],[1,-8],[-5,-3],[-13,-6]],_v(-44,-4,cloth,deep));
+  for(let i=0;i<4;i++)_l(-6+i*4,-42,-10+i*6,-9,gold,.65);
+  _l(-12,-7,12,-7,gold,1.7);
+ }
+ // Sash, waist clasp, chains and gems define the figure at small game size.
+ if(effect!=='shield'&&effect!=='hanuman'&&effect!=='narasimha'){
+  _p([[-10,-61],[-6,-62],[9,-34],[5,-31]],edge);
+  _p([[-9,-61],[-7,-62],[8,-34],[6,-33]],gold);
+ }
+ _l(-9,-43,9,-43,edge,3);_l(-9,-44,9,-44,gold,1.4);_e(0,-43,2.2,2.2,'#b82839');_e(0,-43,.8,.8,'#fff0c7');
+ if(effect!=='shield'){
+  _arc(0,-62,9,.22,Math.PI-.22,edge,2.1);_arc(0,-62,9,.22,Math.PI-.22,gold,1);
+  _arc(0,-60,11,.22,Math.PI-.22,'#fff0d1',.7);_e(0,-51,1.5,2.1,'#d43a49');
+  for(let i=0;i<7;i++){const a=.25+i*(Math.PI-.5)/6;_e(Math.cos(a)*11,-60+Math.sin(a)*8,1,1.2,i%2?'#f8eac5':gold)}
+ }
+ // Jewellery and a legible face; animal-headed forms keep their own faces.
+ if(effect!=='ganesha'&&effect!=='narasimha'&&effect!=='hanuman'){
+  _e(-6,-71,1.1,2,gold);_e(6,-71,1.1,2,gold);
+  _l(-3.8,-75.3,-1,-75.7,'#312024',.8);_l(1,-75.7,3.8,-75.3,'#312024',.8);
+  _e(-2.2,-73.8,1.15,.8,'#fff4e6');_e(2.2,-73.8,1.15,.8,'#fff4e6');
+  _e(-2.2,-73.8,.45,.5,'#23161b');_e(2.2,-73.8,.45,.5,'#23161b');
+  _l(-1.4,-68.5,1.4,-68.5,'#8c3a34',.75);
+ }
+ if(effect!=='shield'&&effect!=='ganesha'&&effect!=='narasimha'&&effect!=='kali'){
+  // Crown rim, inset jewels and a small central crest.
+  _l(-6.5,-80,6.5,-80,edge,2);_l(-6.5,-81,6.5,-81,gold,1);
+  _e(0,-86,1.8,2.2,'#b92e40');_e(0,-86,.65,.8,'#fff1be');
+  _e(-4,-83,1,1,'#61b8b4');_e(4,-83,1,1,'#61b8b4');
+ }
+ if(effect==='shield'){
+  // Shiva: rudraksha, tiger-pattern sash, moon and forehead markings.
+  _p([[-10,-62],[-6,-63],[9,-33],[5,-31]],'#c58a43');
+  for(let i=0;i<5;i++)_l(-8+i*2,-59+i*5,-5+i*2,-57+i*5,'#55301c',1);
+  _arc(0,-60,10,.12,Math.PI-.12,'#704426',2);
+  for(let i=0;i<7;i++){const a=.22+i*(Math.PI-.44)/6;_e(Math.cos(a)*10,-60+Math.sin(a)*8,1.2,1.2,'#7c492d')}
+  for(let i=0;i<3;i++)_l(-3,-78+i,3,-78+i,'#f4f5fa',.65);
+  _e(0,-77,0.7,1,'#d3313a');_arc(1,-88,4.4,.5,2.8,'#fff1c5',1.3);
+ }else if(effect==='chakra'){
+  // Vishnu's yellow silk and Vaijayanti garland.
+  _p([[-10,-62],[-8,-62],[-5,-37],[-8,-36]],'#f9f0d6');_p([[10,-62],[8,-62],[5,-37],[8,-36]],'#f9f0d6');
+  for(let i=0;i<5;i++){_e(-8+i*.4,-59+i*5,1.2,1.3,i%2?'#c63558':'#fff1d8');_e(8-i*.4,-59+i*5,1.2,1.3,i%2?'#c63558':'#fff1d8')}
+  _l(-1.8,-79,-1.8,-76,'#fff4e5',.9);_l(1.8,-79,1.8,-76,'#fff4e5',.9);_l(0,-78,0,-76,'#c82a38',.8);
+ }else if(effect==='hanuman'){
+  // Hanuman: muzzle, tilak, jeweled belt and mace, retaining his raised mountain.
+  _e(0,-70,5.6,4,'#f3bc92');_e(-1.5,-70,.7,.6,'#6b3024');_e(1.5,-70,.7,.6,'#6b3024');
+  _l(-2,-68,2,-68,'#7c3527',.9);_l(0,-79,0,-76,'#f8ebc7',1.3);_e(0,-77,.5,.6,'#c12c32');
+  _l(-8,-27,8,-27,gold,1.5);_p([[-4,-43],[4,-43],[3,-25],[0,-21],[-3,-25]],'#8d1830');_l(0,-41,0,-24,gold,.8);
+ }else if(effect==='surya'){
+  // Sun crest and chariot trim.
+  for(let i=0;i<8;i++){const a=i*TAU/8;_l(Math.cos(a)*10,-72+Math.sin(a)*10,Math.cos(a)*14,-72+Math.sin(a)*14,gold,1)}
+  _e(0,-86,1.5,1.7,'#cf3b2d');_l(-15,3,15,3,'#b17a32',2);_e(0,8,4,4,'#f9df96');
+ }else if(effect==='indra'){
+  // Vajra clasp, sapphire trim and Airavata's jewelled forehead.
+  _e(0,-52,2,2.5,'#4bb2e8');_l(-6,-44,6,-44,'#d3eafd',1);
+  c.save();c.translate(0,12);_arc(-37,-2,8,-2.4,.5,'#bfc9dd',1.4);_e(-40,-4,1.4,1.4,'#252332');_e(-40.4,-4.4,.4,.4,'#fff');_p([[-47,2],[-54,6],[-47,7]],'#fff5dd');_l(-43,-12,-30,-12,gold,1.2);c.restore();
+ }else if(effect==='kartikeya'){
+  // Vel blade and peacock eye-patterns.
+  for(let i=0;i<7;i++){const a=-Math.PI+.3+i*(Math.PI-.6)/6,x=Math.cos(a)*49,y=-40+Math.sin(a)*49;_e(x,y,3.4,4.2,'#1c5876');_e(x,y,1.7,2.2,'#48c79c');_e(x,y,.7,.9,gold)}
+ }else if(effect==='narasimha'){
+  // Lion face: mane, brows, muzzle and visible fangs.
+  for(let i=0;i<12;i++){const a=i*TAU/12,r=i%2?15:18;_p([[Math.cos(a-.2)*11,-72+Math.sin(a-.2)*11],[Math.cos(a)*r,-72+Math.sin(a)*r],[Math.cos(a+.2)*11,-72+Math.sin(a+.2)*11]],i%2?'#c48831':'#8f501e')}
+  _e(0,-72,9,10,_g(0,-72,10,'#f6d18a','#b97a2d'));_e(-3,-74,1.3,1,'#ffde76');_e(3,-74,1.3,1,'#ffde76');_l(-6,-77,-1,-75,'#492619',1.4);_l(6,-77,1,-75,'#492619',1.4);
+  _e(0,-70,2.2,1.6,'#813c23');_p([[-4,-67],[4,-67],[0,-61]],'#8d2531');_p([[-3,-67],[-1.8,-67],[-2.4,-64]],'#fff7da');_p([[3,-67],[1.8,-67],[2.4,-64]],'#fff7da');
+ }else if(effect==='ganesha'){
+  // Elephant ears, trunk ornaments, tusks and a modak.
+  _arc(-13,-73,6,-1.4,1.7,'#ce816a',1.4);_arc(13,-73,6,1.4,4.5,'#ce816a',1.4);
+  _l(-3,-75,-1,-75,'#36242a',1);_l(1,-75,3,-75,'#36242a',1);_l(-3,-68,-6,-62,'#fff4dc',1.4);_l(3,-68,6,-62,'#fff4dc',1.4);
+  for(let i=0;i<3;i++)_l(-4-i*.7,-65+i*3,1-i*.7,-65+i*3,'#e5b09a',.8);
+  _l(-6,-57,6,-57,gold,1.2);_e(0,-54,1.7,2,'#cf3d46');
+  _e(18,-44,3.6,2.8,'#f8d778');_p([[15,-46],[18,-51],[21,-46]],'#f8d778');
+ }else if(effect==='kali'){
+  // Dark hair framing the face, silver-edged blade and contrasting ornaments.
+  _l(-6,-78,-8,-58,'#11101e',2.4);_l(6,-78,8,-58,'#11101e',2.4);
+  _e(-2.2,-73.8,1.2,.85,'#ffb8a8');_e(2.2,-73.8,1.2,.85,'#ffb8a8');_e(0,-76,.8,.9,'#f65a58');
+  for(let i=0;i<7;i++){const a=.2+i*(Math.PI-.4)/6;_e(Math.cos(a)*10,-60+Math.sin(a)*8,1.3,1.5,'#f8e8d2')}
+ }else if(effect==='rama'){
+  // Quiver, sacred tilak and bow details.
+  _l(-9,-63,-13,-84,'#704a2d',3);for(let i=0;i<3;i++)_p([[-14+i*2,-83],[-14+i*2,-89],[-12+i*2,-86]],'#ebdcc1');
+  _l(-1.7,-79,-1.7,-76,'#f8f1dd',1);_l(1.7,-79,1.7,-76,'#f8f1dd',1);_e(0,-77,.5,1,'#c43139');
+ }else if(effect==='lakshmi'){
+  // Lotus, silk borders, red bindi and necklace.
+  _e(0,-78,.9,1,'#ba263b');_p([[-10,-61],[-6,-62],[7,-27],[4,-25]],gold);
+  for(let i=0;i<7;i++){const a=Math.PI+i*Math.PI/6;_e(Math.cos(a)*20,4-Math.sin(a)*6,5,3.5,i%2?'#ef91b7':'#fac6d5')}
+  _l(-12,-7,12,-7,'#ffe2a0',1.7);
+ }
+ // Modest highlights on bracelets help separate hands from weapons.
+ if(effect!=='shield'&&effect!=='hanuman'){_l(-13,-56,-11,-54,gold,1);_l(11,-54,13,-56,gold,1)}
+ c.restore();
+}
 function drawDeity(al){const e=al.effect,t=elapsed,A0=c.globalAlpha,mv=al.mv||0,ph=al.step||0,fc=Math.cos(al.a||0)<-.15?-1:1,at=al.atk||0,cv=Math.sin(at*Math.PI);_sw=Math.sin(ph)*8*mv;_l1=Math.max(0,Math.cos(ph))*4*mv;_l2=Math.max(0,-Math.cos(ph))*4*mv;_atk=at;_ph=ph;_mvv=mv;
  if(mv>.15)for(let i=1;i<=4;i++){c.globalAlpha=A0*.22/i;c.fillStyle=al.color;c.beginPath();c.arc(al.x-(al.vx||0)*.05*i,al.y+10-(al.vy||0)*.05*i,26-i*4,0,TAU);c.fill()}c.globalAlpha=A0;
  c.save();c.translate(al.x+fc*cv*12,al.y+46+Math.sin(t*3)*2.5*(1-mv)-Math.abs(Math.sin(ph))*4*mv);if(camYaw)c.rotate(camYaw);c.scale(1.3*fc,1.3*FUH);c.rotate(fc*(.1*mv+.12*cv)+Math.sin(t*2)*.015);c.lineCap='round';
@@ -3106,6 +3217,7 @@ else{const hi='#f4a066',lo='#b85a1e';c.strokeStyle=lo;c.lineWidth=8;c.beginPath(
   _p([[-6,-77],[-5,-87],[-1.6,-82],[0,-90],[1.6,-82],[5,-87],[6,-77]],_v(-90,-77,'#f9e08a','#c9921f'));_arc(-7,-70,1.4,0,TAU,'#f2c14e',1);_arc(7,-70,1.4,0,TAU,'#f2c14e',1);
   _lm(-11,-60,-19,-50,5,hi,lo);_lm(-19,-50,-17,-58,4.4,hi,lo);c.save();c.translate(-17,-58);c.rotate(-Math.sin(_atk*Math.PI)*2.4);c.translate(17,58);_l(-17,-66,-17,-20,'#a9843f',3);_e(-17,-70,6,7.5,_g(-17,-70,8,'#e8c25a','#8a6a22'));for(let i=0;i<6;i++){const q=i*TAU/6;_l(-17+Math.cos(q)*6,-70+Math.sin(q)*7.5,-17+Math.cos(q)*9,-70+Math.sin(q)*10.5,'#d9b44a',1.4)}c.restore();
   _lm(11,-60,19,-68,5,hi,lo);_lm(19,-68,22,-80,4.4,hi,lo);_p([[11,-86],[22,-108],[34,-86]],_v(-108,-86,'#9a8a7a','#5e4a3a'));_p([[17,-96],[22,-108],[27,-96]],'#f2f2f2');for(let i=0;i<5;i++)_e(14+i*4,-88,2.2,2.6,'#4a8a3a')}
+ finishDivineArt(e);
  c.restore();if(at>0){c.save();c.translate(al.x,al.y);c.globalAlpha=A0*at;c.strokeStyle=al.color;c.lineWidth=5;c.shadowBlur=18;c.shadowColor=al.color;c.beginPath();c.arc(0,0,76-at*22,(al.a||0)-.9,(al.a||0)+.9);c.stroke();c.restore()}}
 /* ===== citizens: peril groups, fleeing, escort to temple, blessings ===== */
 function spawnCitizens(init){if(civilians.filter(n=>!n.rescued).length>12)return;const T=['man','woman','child','elder','sadhu','woman','man','child'];let cx=0,cy=0,ok=0;
