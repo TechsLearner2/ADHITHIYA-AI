@@ -386,7 +386,7 @@ ADHITHIYA has **one nature — no modes to switch**. It handles routine tasks
 decisively (open apps, search, control the computer, manage files, set
 reminders) and asks for **confirmation only** before irreversible or external
 actions: sending messages, deleting files, cleaning the desktop, restarting or
-shutting down.
+shutting down — and before running AI-generated desktop code.
 
 - **Project work** — it can plan, edit files, and run tests for you. It never
   uses an unrestricted shell: a small allowlist of commands (python, pytest,

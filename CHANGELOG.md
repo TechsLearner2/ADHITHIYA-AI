@@ -7,9 +7,11 @@ This repository has no tagged or published releases yet. Keep changes under
 
 ### Python runtime
 
-- Use Python 3.14 (currently 3.14.10) for Windows source and executable builds,
-  preserving offline Whisper support while moving beyond the previous 3.11–3.13
-  limit. CI now includes Python 3.14.
+- Accept any 64-bit Python 3.11+ on Windows (3.14 and 3.15 both work): the
+  `run_adhithiya.bat` / `build_windows.bat` launchers no longer hard-require
+  exactly 3.14.10+, the offline-hearing install gate covers Windows 3.11–3.15,
+  and CI tests and byte-compiles on 3.11–3.15. Windows executable builds stay
+  on Python 3.14 in CI for offline Whisper support.
 
 ### Windows delivery
 
@@ -33,6 +35,49 @@ This repository has no tagged or published releases yet. Keep changes under
   selection; multiple configured provider keys also require an explicit choice.
 - Provider model defaults remain in effect; this change does not add automatic
   model discovery.
+
+### FreeLLMAPI gateway
+
+- Auto-detect FreeLLMAPI unified keys (`freellmapi-…`) as the gateway provider
+  in setup's AUTO mode.
+- Boot-time gateway health probe (`GET /models` with Bearer auth): the startup
+  log now distinguishes "gateway not running", "key rejected", and
+  "N models ready" instead of surfacing a raw connection error later.
+- Friendlier runtime errors when the gateway is unreachable mid-session.
+- One-click **🌐 FREELLMAPI** preset in the setup overlay (provider, base URL
+  `http://localhost:3001/v1`, model `auto`).
+- README: FreeLLMAPI setup section plus corrected `image_model` /
+  `tts_voice` / `stt_model` rows and a new `tts_model` row.
+
+### Safety and security
+
+- `desktop_control` `action=task` (executes model-generated code) now requires
+  explicit user confirmation, closing a prompt-injection path to code execution.
+- Remove all `shell=True` subprocess calls: xrandr brightness is parsed
+  in-process, the VS Code launcher resolves binaries via `shutil.which` with
+  correct batch-file quoting (and no longer reports success when VS Code is
+  missing), and the dashboard firewall helper runs through `cmd /c` with a
+  hidden window.
+- Reminders: fired Task Scheduler entries and launchd plists are deleted after
+  firing (no more dead jobs), task XML paths are escaped, and frozen builds
+  schedule a real interpreter (or a native `.vbs`/`.sh` fallback) instead of
+  relaunching the app itself.
+- Dashboard: session tokens expire (sliding 12 h) and are pruned; logins lock
+  for repeated key guesses (429 after 5 failures / 5 min); `esc()` in the web
+  UI now escapes quotes; CryptoJS is fetched lazily at server start instead of
+  at import time.
+- `tempfile.mktemp` → `mkstemp` for the wallpaper temp file; drop the
+  abandoned `win10toast` dependency.
+- Replace deprecated `asyncio.get_event_loop()` with `get_running_loop()`
+  at all call sites (policies are removed in Python 3.16).
+
+### Testing and CI
+
+- New ruff lint job (E9/F63/F7/F82 — syntax, comparison, and undefined-name
+  errors only) so real bugs fail CI without a full style migration.
+- New tests: gateway health probe (4), reminder scheduler internals (3),
+  dashboard auth — login lockout, token expiry, one-time key replay (4).
+  Suite now at 223 passed / 3 skipped.
 
 ### Documentation
 
