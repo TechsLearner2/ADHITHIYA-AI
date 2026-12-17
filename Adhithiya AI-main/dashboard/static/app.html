@@ -49,6 +49,10 @@
     }
     .enc-badge.on  { display: block; background: rgba(34,197,94,0.1); border: 1px solid rgba(34,197,94,0.25); color: var(--green); }
     .enc-badge.off { display: block; background: rgba(255,100,100,0.08); border: 1px solid rgba(255,100,100,0.2); color: #f87171; }
+    /* #learn-btn reuses .enc-badge styling but must ALWAYS be visible —
+       the base class is display:none (it hides #enc until JS marks its
+       state), which silently made the entire 🧠 panel unreachable. */
+    #learn-btn { display: block; }
     .url { font-size: 10px; font-family: monospace; color: var(--muted); padding: 4px 9px; background: var(--surface); border: 1px solid var(--border); border-radius: 6px; }
 
     /* ── FEED ── */

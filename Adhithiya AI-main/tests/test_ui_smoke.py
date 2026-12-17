@@ -116,6 +116,11 @@ def test_page_loads_and_learn_panel_opens(dashboard_url):
             _step("inp visible")
             page.wait_for_selector("#pill", timeout=5000)
             _step("pill visible")
+            # the 🧠 button must be VISIBLE (display:none here once made
+            # the whole learned panel unreachable — caught by this test)
+            assert page.is_visible("#learn-btn"), \
+                "#learn-btn is hidden — panel unreachable"
+            _step("learn-btn visible")
 
             # open the 🧠 learned panel and wait for its list to actually
             # fill (status line, entries, or the empty-state text)
