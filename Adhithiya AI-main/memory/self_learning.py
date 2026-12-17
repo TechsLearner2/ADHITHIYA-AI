@@ -385,3 +385,75 @@ def format_learned_for_prompt() -> str:
         + "\n".join(blocks)
         + "\n"
     )
+
+
+def find_guidance_for(tool_name: str, error: object) -> str:
+    """Return the on-file, evidence-backed fix for this tool matching ``error``.
+
+    Picks the stored issue sharing the most terms with the current error
+    (newest first on ties); falls back to the newest applicable issue.
+    Returns "" when nothing usable is on file — callers must treat that as
+    "no fix known", never as permission to guess.
+    """
+    if not tool_name or not isinstance(tool_name, str):
+        return ""
+    if not _TOOL_NAME_RE.fullmatch(tool_name):
+        return ""
+    data = _load()
+    entry = data.get(tool_name)
+    if not isinstance(entry, dict):
+        return ""
+    issues = entry.get("issues", [])
+    if not isinstance(issues, list) or not issues:
+        return ""
+
+    error_terms = _terms(error)
+    best_guidance = ""
+    best_issue: dict | None = None
+    best_score = -1
+    for issue in reversed(issues):          # newest first
+        if not isinstance(issue, dict):
+            continue
+        guidance = _safe_guidance(str(issue.get("guidance", "")))
+        evidence = issue.get("evidence")
+        if not guidance or not isinstance(evidence, list) or not evidence:
+            continue                        # legacy/unevidenced → never applied
+        score = len(error_terms & _terms(
+            f"{issue.get('issue', '')} {guidance}")) if error_terms else 0
+        if score > best_score:
+            best_guidance, best_issue, best_score = guidance, issue, score
+        if best_score > 0:
+            break                           # first real term match wins
+    if best_issue is None:
+        return ""
+
+    sources: list[str] = []
+    for item in best_issue.get("evidence", []):
+        if isinstance(item, dict):
+            source = _source_url(item)
+            if source and source not in sources:
+                sources.append(source)
+    suffix = f" (sources: {', '.join(sources[:3])})" if sources else ""
+    return best_guidance[:600] + suffix
+
+
+def attach_learned_fix(tool_name: str, result: object) -> str:
+    """Append the on-file fix to a failed tool result so the model can retry
+    the same task immediately with the learned approach instead of repeating
+    the broken one. Never appends twice to the same result."""
+    text = str(result or "")
+    if not text or "[LEARNED FIX" in text:
+        return text
+    from core.tool_results import is_learnable_failure
+    if not is_learnable_failure(text):
+        return text                          # confirmation prompts etc.
+    fix = find_guidance_for(tool_name, text)
+    if not fix:
+        return text
+    return (
+        f"{text}\n\n"
+        f"[LEARNED FIX for '{tool_name}'] {fix}\n"
+        "A verified fix for this exact failure was learned earlier. Retry the "
+        "same task ONCE using this approach instead of the old one; if it "
+        "still fails, stop and report honestly."
+    )

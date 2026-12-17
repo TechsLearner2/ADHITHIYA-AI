@@ -49,6 +49,26 @@ This repository has no tagged or published releases yet. Keep changes under
 - README: FreeLLMAPI setup section plus corrected `image_model` /
   `tts_voice` / `stt_model` rows and a new `tts_model` row.
 
+### Self-learning (learn → auto-execute)
+
+- Failed tools and plugins now receive their **on-file verified fix at failure
+  moment**: `attach_learned_fix()` appends the evidence-backed guidance for
+  that tool/error to the result, so the model retries the same task once with
+  the learned approach instead of repeating the broken one (same turn, same
+  confirmation gates).
+- When background research (`learn_from_failure`) saves a fresh verified fix,
+  ADHITHIYA now announces it and queues **one automatic retry turn**
+  (`[AUTO-RETRY]`, guarded per tool per session — a failing retry can never
+  loop, muted sessions never auto-retry). Previously the fix was saved but the
+  action was explicitly never retried.
+- Guidance lookup (`find_guidance_for`) matches stored issues to the current
+  error by term overlap, surfaces source URLs, and never applies legacy
+  entries that lack recorded evidence.
+- The autonomous task runner (`core/task_runner.py`) now carries learned
+  procedures in its system prompt, so multi-step jobs don't rediscover the
+  same failed approach.
+- New tests: `tests/test_learned_fix.py` (4).
+
 ### Safety and security
 
 - `desktop_control` `action=task` (executes model-generated code) now requires

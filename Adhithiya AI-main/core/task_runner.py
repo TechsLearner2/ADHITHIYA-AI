@@ -258,8 +258,17 @@ def run_task(goal: str, player=None, api_key: str | None = None, max_steps: int 
     if player is not None and hasattr(player, "write_log"):
         player.write_log(f"[Agent] Goal: {goal[:120]}")
 
+    # Learned fixes from past failures travel with every autonomous run so
+    # the runner doesn't rediscover the same broken approach.
+    learned = ""
+    try:
+        from memory.self_learning import format_learned_for_prompt
+        learned = format_learned_for_prompt()[:600]
+    except Exception:
+        learned = ""
     messages = [
-        {"role": "system", "content": _SYSTEM},
+        {"role": "system",
+         "content": _SYSTEM + ("\n\n" + learned if learned else "")},
         {"role": "user", "content": f"GOAL: {goal}"},
     ]
     final = ""

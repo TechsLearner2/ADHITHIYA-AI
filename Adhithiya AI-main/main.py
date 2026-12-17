@@ -69,7 +69,7 @@ from memory.adaptive_learning import (
     learn_from_user_text, record_tool_outcome, format_learning_for_prompt,
 )
 from memory.self_learning import (
-    learn_from_failure, format_learned_for_prompt,
+    learn_from_failure, format_learned_for_prompt, attach_learned_fix,
 )
 
 from actions.file_processor import file_processor
@@ -859,6 +859,7 @@ class AdhithiyaAssistant:
         # Self-learning: dedup + cooldown so a single problem is researched once
         # per session instead of spamming searches in a retry loop.
         self._learned_this_session: set[str] = set()
+        self._auto_retried: set[str] = set()   # one learned-fix retry per tool/session
         self._learn_cooldown_until = 0.0
         _core_names = {t["name"] for t in TOOL_DECLARATIONS}
         self._plugin_registry = discover_plugins(
@@ -892,8 +893,10 @@ class AdhithiyaAssistant:
         """
         Self-learning: on a technical tool failure, search for relevant sources
         in the background. Report guidance only after it has been evidence-checked
-        and successfully saved; future prompts receive it as tentative source-backed
-        data. Never retry the failed action automatically.
+        and successfully saved. When a verified fix IS saved, queue exactly one
+        automatic follow-up turn that tells the model to retry the failed task
+        with that fix (guarded per tool, per session — a failing retry can never
+        loop). Failures without a verified fix are never retried.
 
         Guarded by a per-session dedup set + cooldown so a retry loop can never
         turn into a search storm. Fire-and-forget — never blocks the turn.
@@ -925,10 +928,23 @@ class AdhithiyaAssistant:
                     self.ui.write_log(f"LEARN: no verified fix was found or saved for '{name}'.")
                     return
                 self.ui.write_log(f"LEARN: evidence-backed guidance saved for '{name}'.")
-                self.speak(
-                    f"I found relevant search evidence for '{name}' and saved the guidance. "
-                    "I have not retried the action."
+                # Auto-execute: one learned-fix retry per tool per session.
+                if self.ui.muted or name in self._auto_retried:
+                    return
+                self._auto_retried.add(name)
+                self.ui.write_log(
+                    f"LEARN: auto-retrying '{name}' once with the learned fix.")
+                self.speak(f"I found a verified fix for {name} — retrying now.")
+                retry_text = (
+                    f"[AUTO-RETRY] The previous attempt at '{name}' failed. "
+                    f"A verified fix was just learned: {guidance[:400]} "
+                    f"Now retry '{name}' once using this fix and report the "
+                    "actual tool outcome. Never claim success the tool did not report."
                 )
+                try:
+                    self._transcript_queue.put_nowait(retry_text)
+                except asyncio.QueueFull:
+                    pass
 
             asyncio.run_coroutine_threadsafe(_do(), loop)
         except Exception:  # noqa: BLE001 - learning is best-effort
@@ -1385,6 +1401,11 @@ class AdhithiyaAssistant:
             record_tool_outcome(name, ok)
             if not ok and is_learnable_failure(result):
                 self._maybe_learn(name, args, result)
+
+        # Auto-apply loop: if a verified fix for this failure is already on
+        # file, hand it to the model with the error so the retry — same turn,
+        # through the same confirmation gates — uses the learned approach.
+        result = attach_learned_fix(name, result)
 
         if not self.ui.muted:
             self.ui.set_state("LISTENING")
@@ -2214,7 +2235,12 @@ class AdhithiyaAssistant:
             self._last_transcript_ts = _now
             self.ui.set_state("THINKING")
             try:
-                answer = await self._chat_turn(user_text)
+                # Synthetic learned-fix retries are driven by the learning
+                # layer — don't log them as user speech or feed the
+                # teaching parser with machine-generated text.
+                _auto_retry = user_text.startswith("[AUTO-RETRY]")
+                answer = await self._chat_turn(user_text,
+                                               log_as_user=not _auto_retry)
             except Exception as e:
                 print(f"[ADHITHIYA] Turn error: {e}")
                 self.ui.write_log(f"ERR: {e}")
