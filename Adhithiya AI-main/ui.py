@@ -1255,6 +1255,38 @@ class SetupOverlay(QWidget):
         layout.addWidget(_lbl("cloud-first when configured · local model is the fallback",
                               7, color=C.TEXT_DIM))
 
+        fla_btn = QPushButton("🌐  FREELLMAPI — free gateway, one key, 1000+ models")
+        fla_btn.setFont(QFont("Courier New", 9, QFont.Weight.Bold))
+        fla_btn.setFixedHeight(34)
+        fla_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        fla_btn.setToolTip(
+            "FreeLLMAPI: local OpenAI-compatible gateway that routes across\n"
+            "many free providers (github.com/tashfeenahmed/freellmapi).\n"
+            "Install it first, paste your unified key (freellmapi-…), then\n"
+            "press INITIALISE SYSTEMS.")
+        fla_btn.setStyleSheet(f"""
+            QPushButton {{
+                background: transparent; color: {C.PRI};
+                border: 1px solid {C.PRI_DIM}; border-radius: 3px;
+            }}
+            QPushButton:hover {{
+                background: {C.PRI_GHO}; border: 1px solid {C.PRI};
+            }}
+        """)
+
+        def _preset_freellmapi():
+            idx = self._provider_input.findData("gateway")
+            if idx >= 0:
+                self._provider_input.setCurrentIndex(idx)
+            self._gateway_url_input.setText("http://localhost:3001/v1")
+            self._gateway_model_input.setText("auto")
+            self._key_label.setText("FREELLMAPI UNIFIED KEY")
+            self._key_input.setPlaceholderText("freellmapi-…")
+            self._key_input.setFocus()
+
+        fla_btn.clicked.connect(_preset_freellmapi)
+        layout.addWidget(fla_btn)
+
         local_btn = QPushButton("💻  RUN FULLY LOCAL — no key needed")
         local_btn.setFont(QFont("Courier New", 9, QFont.Weight.Bold))
         local_btn.setFixedHeight(34)
@@ -4165,7 +4197,7 @@ class MainWindow(QMainWindow):
     def _show_setup(self):
         ov = SetupOverlay(self.centralWidget())
         cw = self.centralWidget()
-        ow, oh = 520, 610
+        ow, oh = 520, 655   # 655 fits the FreeLLMAPI preset button row too
         ov.setGeometry(
             (cw.width()  - ow) // 2,
             (cw.height() - oh) // 2,

@@ -3,13 +3,103 @@
 This repository has no tagged or published releases yet. Keep changes under
 **Unreleased** until the first release version is chosen and published.
 
+## Testing & DX — real chat e2e, coverage in CI, pre-commit hook (2026-12-08)
+
+- **Chat-ladder end-to-end test** (`tests/test_chat_e2e.py`) — a local
+  fake OpenAI-compatible HTTP server plays the gateway: model `m1` returns
+  HTTP 404 `model_not_found`, `m2` answers normally. The test drives the
+  REAL stack (`llm.chat()` → OpenAI SDK → HTTP) and asserts the ladder
+  hits m1, falls back to m2, and returns its text; a second test proves an
+  unreachable gateway raises the friendly "Couldn't reach the gateway"
+  RuntimeError instead of a raw stack trace.
+- **Coverage in CI** — the ubuntu test job now installs `pytest-cov` and
+  prints a `term-missing` report. Report-only by design (no fail-under
+  gate — a threshold would incentivise meaningless tests).
+- **Pre-commit hook** (`.githooks/pre-commit`) — ruff critical rules
+  (E9/F63/F7/F82) + `py_compile` on exactly the staged .py files; spaces
+  in "Adhithiya AI-main/" handled. Enable once per clone with
+  `git config core.hooksPath .githooks` (already enabled in this sandbox).
+- Tests: +2 → 282 pass.
+
+## Security — console redaction + configurable dashboard bind (2026-12-08)
+
+- **Credential redaction on every console print** — the tool-call echo
+  (`🔧 args`), the tool result echo (`📤 result`), the circuit-breaker
+  message, and the `save_memory` value log now pass through
+  `redact_for_log()` (memory/self_learning.py). The secret regex was also
+  widened: quoted `api_key": "…"` forms plus bare `sk-` / `ghp_` / `xox…` /
+  `AIza…` key shapes — learned-fix extraction and logs share the same
+  protection.
+- **`dashboard_host` config** — the dashboard bind address (both HTTPS
+  listeners) is read from config instead of a hardcoded `0.0.0.0`; set
+  `127.0.0.1` for local-only access on shared machines. Values are
+  validated (IP/hostname characters only) and fall back to the default.
+  Documented in the readme config table.
+- Tests: +8 (`test_security_hardening.py`) → 280 pass.
+
+## Reliability — circuit breaker, subprocess timeouts, prompt cache, Windows CI (2026-12-08)
+
+- **Per-tool circuit breaker** (`core/circuit.py`) — 3 failures within a
+  60 s streak open the circuit for 120 s: `_execute_tool` blocks the call
+  before dispatch with a friendly cooling-down message (plus the attached
+  learned fix). Half-open after the cooldown lets exactly one probe through;
+  any success closes the circuit. Stops a flaky tool from death-spiralling
+  inside one turn.
+- **Subprocess timeouts everywhere** — AST splice
+  (`add_subprocess_timeouts` in core/dev_agent.py) added `timeout=` to **78**
+  `subprocess.run/check_output/check_call/call` sites that had none
+  (budgets: builtin_brain 1800 s, file_processor/game_updater 600 s,
+  llm 60 s, default 30 s; `Popen` intentionally untouched). A repo-guard
+  test fails if a NEW unprotected call ever appears, and an idempotency
+  test proves the pass is stable.
+- **Prompt caching** — `_build_system_prompt` now splits the always-fresh
+  time context from the static half (config/memory/learned/prompt/identity),
+  which is built once and reused until one of the four source files' mtimes
+  moves (`_prompt_static_sig`). The method runs before EVERY API call, so
+  this removes most of that per-turn rebuild cost.
+- **Config crash-recovery** — `api_keys.json` now keeps a `.bak` of the
+  previous file on every save; reads fall back to `.bak` when the primary is
+  corrupt or missing (keys survive a mid-write crash).
+- **Windows CI job** — new `tests-windows` job (`windows-latest`) runs the
+  suite where the `cmd /c`/PowerShell learning paths actually execute.
+- Tests: +20 (`test_circuit`, `test_subprocess_timeouts`,
+  `test_config_backup`, `test_prompt_cache`) → 272 pass.
+
+## Learning v3 — stats, recipes, consolidation, curation (2026-12-08)
+
+- **Tool reliability in the prompt** — `format_tool_stats_for_prompt`
+  (memory/adaptive_learning.py) finally surfaces the `tool_*` counters that
+  were being collected but silently skipped: tools with ≥3 runs and a <70%
+  success rate are flagged so the model warns the user instead of failing
+  repeatedly.
+- **Proven success recipes (Voyager-style)** — a clean autonomous run that
+  used ≥2 distinct tools commits its flow to `memory/success_recipes.json`
+  (`save_recipe`, support-counted near-dup merge, cap 30); recent recipes are
+  injected into both the task-runner and main prompts as
+  `[PROVEN RECIPES …]` — outcome-verified, explicitly contrasted with
+  untrusted web guidance.
+- **Startup consolidation** — `consolidate_learned()` runs once in the
+  background runner thread: physically drops 3-strike-retired fixes older
+  than 30 days, never-tried entries older than 180 days, duplicate guidance,
+  and enforces the per-tool/global caps (deterministic, no LLM call).
+- **Dashboard curation (human-in-the-loop)** — `GET/DELETE /api/learned`
+  (401 without a valid token) plus a 🧠 header panel in the web UI listing
+  every fix with PROVEN/retired/unverified badges and a per-fix delete —
+  overrides the auto-retry lifecycle by design.
+- **`/learned` command** — `/learned` (aliases `/fixes`, `/recipes`) speaks
+  a digest: fix counts, proven/retired breakdown, top proven fixes, recipe
+  count (transparency without prompting the model).
+- Tests: +15 (`test_learned_v3.py`, `test_dashboard_learned.py`) → 250 pass.
+
 ## Unreleased
 
 ### Python runtime
 
-- Use Python 3.14 (currently 3.14.10) for Windows source and executable builds,
-  preserving offline Whisper support while moving beyond the previous 3.11–3.13
-  limit. CI now includes Python 3.14.
+- Accept any 64-bit Python 3.11+ on Windows (3.14 and 3.15 both work): the
+  `run_adhithiya.bat` / `build_windows.bat` launchers no longer hard-require
+  exactly 3.14.10+, the offline-hearing install gate covers Windows 3.11–3.15,
+  and CI tests and byte-compiles on 3.11–3.15. Windows executable builds stay
+  on Python 3.14 in CI for offline Whisper support.
 
 ### Windows delivery
 
@@ -33,6 +123,95 @@ This repository has no tagged or published releases yet. Keep changes under
   selection; multiple configured provider keys also require an explicit choice.
 - Provider model defaults remain in effect; this change does not add automatic
   model discovery.
+
+### FreeLLMAPI gateway
+
+- Auto-detect FreeLLMAPI unified keys (`freellmapi-…`) as the gateway provider
+  in setup's AUTO mode.
+- Boot-time gateway health probe (`GET /models` with Bearer auth): the startup
+  log now distinguishes "gateway not running", "key rejected", and
+  "N models ready" instead of surfacing a raw connection error later.
+- Friendlier runtime errors when the gateway is unreachable mid-session.
+- One-click **🌐 FREELLMAPI** preset in the setup overlay (provider, base URL
+  `http://localhost:3001/v1`, model `auto`).
+- README: FreeLLMAPI setup section plus corrected `image_model` /
+  `tts_voice` / `stt_model` rows and a new `tts_model` row.
+
+### Self-learning (learn → auto-execute)
+
+- Failed tools and plugins now receive their **on-file verified fix at failure
+  moment**: `attach_learned_fix()` appends the evidence-backed guidance for
+  that tool/error to the result, so the model retries the same task once with
+  the learned approach instead of repeating the broken one (same turn, same
+  confirmation gates).
+- When background research (`learn_from_failure`) saves a fresh verified fix,
+  ADHITHIYA now announces it and queues **one automatic retry turn**
+  (`[AUTO-RETRY]`, guarded per tool per session — a failing retry can never
+  loop, muted sessions never auto-retry). Previously the fix was saved but the
+  action was explicitly never retried.
+- Guidance lookup (`find_guidance_for`) matches stored issues to the current
+  error by term overlap, surfaces source URLs, and never applies legacy
+  entries that lack recorded evidence.
+- The autonomous task runner (`core/task_runner.py`) now carries learned
+  procedures in its system prompt, so multi-step jobs don't rediscover the
+  same failed approach.
+- New tests: `tests/test_learned_fix.py` (4).
+
+#### Self-learning v2 (research-backed upgrade)
+
+Grounded in Reflexion (NeurIPS 2023), PALADIN, AgentDebug, Voyager, and 2025–26
+memory-consolidation research:
+
+- **Outcome grading loop** — every execution's *real* result now grades the
+  fix that was attached on the previous failure (`note_execution_outcome`,
+  environment signal, never model self-report). Each issue tracks
+  `applied / confirmed / missed` plus a bounded episodic `log`
+  ("2026-12-08 ok/miss") that gets cited in later attachments.
+- **Proven vs retired** — 2 confirmations → `PROVEN Nx` (ranked first in
+  prompts and retrieval); 3 misses with 0 confirmations → **retired** and
+  never applied again (anti self-reinforcing-error gate).
+- **Confidence-ranked retrieval** — scoring = term relevance + Bayesian
+  confidence + proven bonus + recency decay − miss penalty (replaces
+  first-term-match-wins).
+- **Structured reflection in retries** — attachments now demand a one-line
+  diagnosis ("WHY the previous attempt failed") before the retry, and carry
+  a warning when the same fix already failed (with the episodic log line)
+  or a `PROVEN` marker when it has worked before.
+- **Consolidation** — near-duplicate guidance merges into the existing
+  issue with a `support` count instead of appending copies (support-conserving
+  dedup); `format_learned_for_prompt` tags every entry
+  `[PROVEN Nx | previously failed — verify | unverified]` and sorts proven first.
+- Tests: +8 (`test_learned_fix.py` now 12) — 235 passed, 3 skipped.
+
+### Safety and security
+
+- `desktop_control` `action=task` (executes model-generated code) now requires
+  explicit user confirmation, closing a prompt-injection path to code execution.
+- Remove all `shell=True` subprocess calls: xrandr brightness is parsed
+  in-process, the VS Code launcher resolves binaries via `shutil.which` with
+  correct batch-file quoting (and no longer reports success when VS Code is
+  missing), and the dashboard firewall helper runs through `cmd /c` with a
+  hidden window.
+- Reminders: fired Task Scheduler entries and launchd plists are deleted after
+  firing (no more dead jobs), task XML paths are escaped, and frozen builds
+  schedule a real interpreter (or a native `.vbs`/`.sh` fallback) instead of
+  relaunching the app itself.
+- Dashboard: session tokens expire (sliding 12 h) and are pruned; logins lock
+  for repeated key guesses (429 after 5 failures / 5 min); `esc()` in the web
+  UI now escapes quotes; CryptoJS is fetched lazily at server start instead of
+  at import time.
+- `tempfile.mktemp` → `mkstemp` for the wallpaper temp file; drop the
+  abandoned `win10toast` dependency.
+- Replace deprecated `asyncio.get_event_loop()` with `get_running_loop()`
+  at all call sites (policies are removed in Python 3.16).
+
+### Testing and CI
+
+- New ruff lint job (E9/F63/F7/F82 — syntax, comparison, and undefined-name
+  errors only) so real bugs fail CI without a full style migration.
+- New tests: gateway health probe (4), reminder scheduler internals (3),
+  dashboard auth — login lockout, token expiry, one-time key replay (4).
+  Suite now at 223 passed / 3 skipped.
 
 ### Documentation
 

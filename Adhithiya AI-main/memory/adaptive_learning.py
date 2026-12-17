@@ -59,6 +59,40 @@ def record_tool_outcome(tool_name: str, success: bool) -> None:
     save_memory(memory)
 
 
+def format_tool_stats_for_prompt(memory: dict | None) -> str:
+    """Surface measured per-tool reliability to the model.
+
+    record_tool_outcome already tracks runs/successes but the counters were
+    never shown — the model couldn't know a tool is flaky. Only tools with
+    ≥3 runs and a <70% success rate are flagged (low-noise signal).
+    """
+    if not memory or not isinstance(memory.get("learning"), dict):
+        return ""
+    rows = []
+    for key, item in memory["learning"].items():
+        if not key.startswith("tool_") or not isinstance(item, dict):
+            continue
+        try:
+            runs = int(item.get("runs", 0))
+            successes = int(item.get("successes", 0))
+        except (TypeError, ValueError):
+            continue
+        if runs < 3:
+            continue
+        rate = successes / runs
+        if rate >= 0.7:
+            continue
+        rows.append(f"- {key[5:]}: {successes}/{runs} successful "
+                    f"({rate:.0%})")
+    if not rows:
+        return ""
+    return (
+        "[TOOL RELIABILITY — measured outcomes on this install; a low rate "
+        "means warn the user before relying on it or prefer another "
+        "approach]\n" + "\n".join(rows[:8]) + "\n"
+    )
+
+
 def format_learning_for_prompt(memory: dict | None) -> str:
     if not memory or not isinstance(memory.get("learning"), dict):
         return ""

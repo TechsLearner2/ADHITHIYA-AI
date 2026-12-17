@@ -1,0 +1,29 @@
+#!/bin/sh
+# Pre-commit safety net: never let a syntax error or an undefined name
+# (ruff E9/F63/F7/F82 — the "real bug" rules) reach a commit.
+# Enable once per clone:  git config core.hooksPath .githooks
+
+py_changed=$(git diff --cached --name-only --diff-filter=ACM | grep '\.py$' || true)
+[ -z "$py_changed" ] && exit 0
+
+PY=python
+command -v python >/dev/null 2>&1 || PY=python3
+
+# 1) ruff critical rules over the project (fast; skip quietly if absent)
+if command -v ruff >/dev/null 2>&1; then
+    ruff check --select E9,F63,F7,F82 "Adhithiya AI-main" || exit 1
+elif "$PY" -m ruff --version >/dev/null 2>&1; then
+    "$PY" -m ruff check --select E9,F63,F7,F82 "Adhithiya AI-main" || exit 1
+fi
+
+# 2) byte-compile exactly the staged .py files (heredoc keeps spaces safe:
+#    the project lives in "Adhithiya AI-main/")
+status=0
+while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    [ -f "$f" ] || continue
+    "$PY" -m py_compile "$f" || status=1
+done <<ENDOFFILES
+$py_changed
+ENDOFFILES
+exit $status

@@ -61,6 +61,9 @@ def test_auto_provider_infers_key_prefix_or_gateway_url():
     assert llm.infer_provider_from_api_key("gsk_test") == "groq"
     assert llm.infer_provider_from_api_key("sk-or-v1-test") == "gateway"
     assert llm.infer_provider_from_api_key("sk-test") == "openai"
+    # FreeLLMAPI unified key: "freellmapi-" + 48 hex chars → gateway provider
+    assert llm.infer_provider_from_api_key(
+        "freellmapi-" + "a1b2c3" * 8) == "gateway"
     assert llm.infer_provider_from_api_key(
         "custom-token", "https://my-gateway.example/v1") == "gateway"
     assert llm.infer_provider_from_api_key("custom-token") is None
@@ -433,3 +436,89 @@ def test_gateway_auto_model_failure_has_configuration_hint(monkeypatch):
     with pytest.raises(RuntimeError, match="gateway_model"):
         llm.chat([{"role": "user", "content": "hello"}])
 
+
+# ── Gateway health probe (FreeLLMAPI boot check) ─────────────────────────────
+
+
+class _FakeResponse:
+    def __init__(self, payload: dict):
+        self._payload = payload
+
+    def read(self) -> bytes:
+        import json
+        return json.dumps(self._payload).encode("utf-8")
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+
+def test_gateway_health_online_sends_bearer_and_counts_models(monkeypatch):
+    import urllib.request
+
+    monkeypatch.setattr(llm, "_cfg", lambda: {
+        "provider": "gateway",
+        "gateway_api_key": "freellmapi-" + "ab" * 24,
+        "gateway_base_url": "http://localhost:3001/v1",
+    })
+    seen = {}
+
+    def fake_urlopen(req, timeout=None):
+        seen["url"] = req.full_url
+        seen["auth"] = req.get_header("Authorization")
+        return _FakeResponse({"data": [{}, {}, {}]})
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    ok, msg = llm.gateway_health()
+    assert ok
+    assert "3 models ready" in msg
+    assert seen["url"].startswith("http://localhost:3001/v1/models")
+    assert seen["auth"] == "Bearer freellmapi-" + "ab" * 24
+
+
+def test_gateway_health_distinguishes_bad_key(monkeypatch):
+    import urllib.request
+    from urllib.error import HTTPError
+
+    monkeypatch.setattr(llm, "_cfg", lambda: {
+        "provider": "gateway", "gateway_api_key": "freellmapi-x",
+    })
+
+    def fake_urlopen(req, timeout=None):
+        raise HTTPError(req.full_url, 401, "Unauthorized", {}, None)
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    ok, msg = llm.gateway_health()
+    assert not ok
+    assert "rejected the API key" in msg
+
+
+def test_gateway_health_distinguishes_not_running(monkeypatch):
+    import urllib.request
+
+    monkeypatch.setattr(llm, "_cfg", lambda: {
+        "provider": "gateway", "gateway_api_key": "freellmapi-x",
+    })
+
+    def fake_urlopen(req, timeout=None):
+        raise ConnectionRefusedError(111, "Connection refused")
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    ok, msg = llm.gateway_health()
+    assert not ok
+    assert "not reachable" in msg
+    assert "FreeLLMAPI" in msg
+
+
+def test_gateway_health_reports_missing_key_without_network(monkeypatch):
+    monkeypatch.setattr(llm, "_cfg", lambda: {"provider": "gateway"})
+
+    def _boom(*a, **k):  # pragma: no cover — must never be reached
+        raise AssertionError("network should not be touched without a key")
+
+    monkeypatch.setattr("urllib.request.urlopen", _boom)
+    ok, msg = llm.gateway_health()
+    assert not ok
+    assert "gateway_api_key" in msg

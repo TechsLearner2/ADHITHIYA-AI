@@ -150,6 +150,9 @@
     <div class="logo"><em>A</em>DHITHIYA</div>
     <div class="pill" id="pill"><span class="dot"></span><span id="st">Connecting</span></div>
     <div class="enc-badge" id="enc">AES-256</div>
+    <button class="enc-badge" id="learn-btn" onclick="toggleLearn()"
+            title="Learned fixes (curate)"
+            style="cursor:pointer;border:1px solid #1e2a36">🧠</button>
     <div class="spacer"></div>
     <div class="url">__IP__:__PORT__</div>
   </header>
@@ -263,7 +266,11 @@
     }
 
     function esc(s) {
-      return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+      // escape quotes too — attribute-context sinks (href="…", title="…")
+      // were reachable with a filename containing "
+      return String(s == null ? '' : s)
+        .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
+        .replace(/"/g,'&quot;').replace(/'/g,'&#39;');
     }
 
     // ── File helpers ──────────────────────────────────────────────────────────
@@ -618,6 +625,67 @@
         if (w.readyState < 2) w.close();
       }
       _micIdle();
+    }
+
+    // ── Learned-fix curation (human-in-the-loop quality gate) ───────────────
+    async function toggleLearn() {
+      const old = document.getElementById('learn-ov');
+      if (old) { old.remove(); return; }
+      const ov = document.createElement('div');
+      ov.id = 'learn-ov';
+      ov.style.cssText = 'position:fixed;top:56px;left:10px;right:10px;bottom:76px;' +
+        'background:#07090f;border:1px solid #1e2a36;border-radius:10px;z-index:60;' +
+        'overflow:auto;padding:14px;color:#dde3ed;font:12px/1.6 monospace';
+      ov.innerHTML =
+        '<div style="display:flex;justify-content:space-between;margin-bottom:10px">' +
+        '<b>🧠 Learned fixes</b>' +
+        '<button onclick="document.getElementById(\'learn-ov\').remove()" ' +
+        'style="background:none;border:none;color:#dde3ed;cursor:pointer">✕</button></div>' +
+        '<div id="learn-list">Loading…</div>';
+      document.body.appendChild(ov);
+      await refreshLearn();
+    }
+
+    async function refreshLearn() {
+      const el = document.getElementById('learn-list');
+      if (!el) return;
+      let entries;
+      try {
+        const r = await fetch('/api/learned', { headers: _authHeader() });
+        if (!r.ok) { el.textContent = 'Unauthorized — reload the page.'; return; }
+        entries = (await r.json()).entries || [];
+      } catch (e) { el.textContent = 'Could not load: ' + e; return; }
+      if (!entries.length) {
+        el.textContent = 'Nothing learned yet — a fix appears here after a ' +
+          'tool fails, gets researched, and is verified by a real retry.';
+        return;
+      }
+      el.innerHTML = entries.map(e => {
+        const badge = e.proven
+          ? '<span style="color:#4ade80">PROVEN ' + e.confirmed + '×</span>'
+          : e.retired
+            ? '<span style="color:#f87171">retired (' + e.missed + ' misses)</span>'
+            : '<span style="color:#94a3b8">unverified' +
+              (e.missed ? ' · ' + e.missed + ' miss' : '') + '</span>';
+        return '<div style="border-bottom:1px solid #131c26;padding:8px 0">' +
+          '<div style="display:flex;justify-content:space-between;gap:8px">' +
+          '<b style="color:#7dd3fc">' + esc(e.tool) + '</b>' + badge + '</div>' +
+          '<div style="color:#cbd5e1;margin:3px 0">' + esc(e.guidance) + '</div>' +
+          '<div style="display:flex;justify-content:space-between">' +
+          '<span style="color:#64748b">updated ' + esc(e.updated) + '</span>' +
+          '<button onclick="delLearn(\'' + esc(e.tool) + '\',' + e.index + ')" ' +
+          'style="background:none;border:1px solid #7f1d1d;color:#f87171;' +
+          'cursor:pointer;border-radius:4px;padding:1px 8px">delete</button>' +
+          '</div></div>';
+      }).join('');
+    }
+
+    async function delLearn(tool, index) {
+      try {
+        const r = await fetch('/api/learned/' + encodeURIComponent(tool) + '/' +
+                              index, { method: 'DELETE', headers: _authHeader() });
+        if (r.ok) await refreshLearn();
+      } catch (_) { /* keep panel open */ }
     }
   </script>
 </body>

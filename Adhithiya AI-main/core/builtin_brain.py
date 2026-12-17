@@ -590,7 +590,7 @@ def _ensure_xcode_clt(progress=None) -> None:
         return
     if progress:
         progress("Installing macOS Command Line Tools…")
-    subprocess.run(["xcode-select", "--install"], check=False)
+    subprocess.run(["xcode-select", "--install"], check=False, timeout=1800 )
 
 
 def _ensure_cmake(progress=None) -> None:
@@ -602,7 +602,7 @@ def _ensure_cmake(progress=None) -> None:
         [sys.executable, "-m", "pip", "install", "cmake"],
         check=False,
         capture_output=True,
-    )
+    timeout=1800 )
 
 
 def build_engine(progress=None, tag: str | None = None) -> str:

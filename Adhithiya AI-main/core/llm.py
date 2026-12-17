@@ -157,6 +157,46 @@ def _ollama_health() -> tuple[bool, list[str]]:
         return False, []
 
 
+def gateway_health(timeout: float = 2.0) -> tuple[bool, str]:
+    """(gateway reachable?, status line) — best-effort 2s probe.
+
+    FreeLLMAPI's ``GET /v1/models`` requires the unified key (401 without
+    it), so the probe always sends ``Authorization``. Splits failures three
+    ways so the boot log says what to actually fix: gateway not running vs.
+    wrong key vs. wrong URL — instead of a raw connection error.
+    """
+    import json as _json
+    from urllib import request as _req
+    from urllib.error import HTTPError
+    base = gateway_base_url()
+    data = _cfg()
+    key = str(data.get("gateway_api_key") or data.get("api_key") or "").strip()
+    if not key:
+        return False, ("No gateway_api_key configured — add your unified key "
+                       "to ~/.adhithiya/config/api_keys.json")
+    rq = _req.Request(base + "/models?available=true",
+                      headers={"Authorization": f"Bearer {key}"})
+    try:
+        with _req.urlopen(rq, timeout=timeout) as r:
+            payload = _json.loads(r.read().decode("utf-8"))
+        items = payload.get("data") if isinstance(payload, dict) else payload
+        n = len(items) if isinstance(items, list) else 0
+        return True, f"Gateway online at {base} — {n} models ready"
+    except HTTPError as e:
+        if e.code in (401, 403):
+            return False, ("Gateway rejected the API key — check gateway_api_key "
+                           "(FreeLLMAPI: re-copy the unified key from the "
+                           "dashboard's Keys page)")
+        if e.code == 404:
+            return False, (f"Gateway returned 404 at {base} — check "
+                           "gateway_base_url (FreeLLMAPI default: "
+                           "http://localhost:3001/v1)")
+        return False, f"Gateway error HTTP {e.code} at {base}"
+    except Exception:
+        return False, (f"Gateway not reachable at {base} — start FreeLLMAPI "
+                       "(or your OpenAI-compatible gateway) and try again")
+
+
 # How long a pre-warmed model stays in RAM. Ollama's 5-minute default evicts
 # the brain after every coffee break, forcing a ~90s cold load (measured on an
 # Intel MacBook Pro, qwen3:8b) onto the next question — which reads as
@@ -312,6 +352,9 @@ def infer_provider_from_api_key(api_key: str, gateway_url: str = "") -> str | No
     if key.startswith(("gsk_", "gsk-")):
         return "groq"
     if key.startswith(("sk-or-", "or-v1-")):
+        return "gateway"
+    # FreeLLMAPI unified key: "freellmapi-" + 48 hex chars (its /v1 credential)
+    if key.startswith("freellmapi-"):
         return "gateway"
     url = str(gateway_url or "").strip().rstrip("/")
     if url and url != DEFAULT_GATEWAY_BASE_URL.rstrip("/"):
@@ -850,6 +893,14 @@ def chat(messages: list[dict], tools: list[dict] | None = None,
                         "the Ollama app is open and a model is pulled (e.g. "
                         "`ollama pull qwen3:8b`). If Ollama just restarted or "
                         "is still loading, give it a minute and try again."
+                    ) from e
+                if provider() == "gateway" and _local_unreachable(e):
+                    detail = f"{type(e).__name__}: {str(e)[:160]}"
+                    print(f"[LLM] Gateway chat failed — {detail}")
+                    raise RuntimeError(
+                        f"Couldn't reach the gateway at {gateway_base_url()} "
+                        f"({detail}). Make sure FreeLLMAPI (or your "
+                        "OpenAI-compatible gateway) is running, then try again."
                     ) from e
                 raise
             finally:

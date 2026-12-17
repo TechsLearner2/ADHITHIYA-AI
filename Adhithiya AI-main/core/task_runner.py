@@ -264,11 +264,27 @@ def run_task(goal: str, player=None, api_key: str | None = None, max_steps: int 
     if player is not None and hasattr(player, "write_log"):
         player.write_log(f"[Agent] Goal: {goal[:120]}")
 
+    # Learned fixes from past failures AND proven success recipes travel
+    # with every autonomous run so the runner neither rediscovers the same
+    # broken approach nor forgets a flow that already worked.
+    extra = ""
+    try:
+        from memory.self_learning import (
+            format_learned_for_prompt, format_recipes_for_prompt,
+        )
+        extra = "\n".join(p for p in (
+            format_learned_for_prompt()[:600],
+            format_recipes_for_prompt()[:500],
+        ) if p)
+    except Exception:
+        extra = ""
     messages = [
-        {"role": "system", "content": _SYSTEM},
+        {"role": "system",
+         "content": _SYSTEM + ("\n\n" + extra if extra else "")},
         {"role": "user", "content": f"GOAL: {goal}"},
     ]
     final = ""
+    used_tools: list[str] = []
 
     for step in range(1, max_steps + 1):
         try:
@@ -315,6 +331,8 @@ def run_task(goal: str, player=None, api_key: str | None = None, max_steps: int 
         # Keep the assistant's tool-call declaration together, then provide one
         # corresponding result for each call as required by chat APIs.
         for call_id, name, args in normalized_calls:
+            if name and name != "final_answer" and name not in used_tools:
+                used_tools.append(name)
             result = str(_dispatch(name, args, player) or "")
             if player is not None and hasattr(player, "write_log"):
                 player.write_log(f"[Agent] step {step}: {name}")
@@ -334,4 +352,16 @@ def run_task(goal: str, player=None, api_key: str | None = None, max_steps: int 
 
     if not final:
         final = "I completed the task, but produced no summary."
-    return final.strip()[:2500]
+    final = final.strip()[:2500]
+
+    # Voyager-style commit: a clean multi-step finish with ≥2 distinct tools
+    # is the environment saying "this flow works" — save it as a recipe.
+    if len(used_tools) >= 2:
+        try:
+            from core.tool_results import is_tool_failure
+            from memory.self_learning import save_recipe
+            if not is_tool_failure(final):
+                save_recipe(goal, used_tools)
+        except Exception:
+            pass
+    return final

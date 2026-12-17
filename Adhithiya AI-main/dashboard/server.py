@@ -51,6 +51,25 @@ else:
     STATIC_DIR = Path(__file__).parent / "static"
 PORT        = 8000
 MAX_UPLOAD_MB = 500
+_DASHBOARD_HOST_RE = re.compile(r"^[A-Za-z0-9.\-:_]+$")
+
+
+def _dashboard_host() -> str:
+    """Bind address: `dashboard_host` from config, default 0.0.0.0.
+
+    Restricted environments (shared machines, hardened installs) can set
+    `dashboard_host` to `127.0.0.1` (local-only) or a specific LAN IP.
+    Anything that doesn't look like an IP/hostname falls back to the
+    default instead of crashing the server at startup.
+    """
+    try:
+        from memory.config_manager import load_api_keys
+        host = str(load_api_keys().get("dashboard_host") or "").strip()
+    except Exception:        # noqa: BLE001
+        return "0.0.0.0"
+    if host and _DASHBOARD_HOST_RE.match(host):
+        return host
+    return "0.0.0.0"
 
 
 def _make_uploads_dir() -> Path:
@@ -82,6 +101,14 @@ _KEY_CHARS = [c for c in (string.ascii_uppercase + string.digits)
 
 # ── AES-256-CBC ───────────────────────────────────────────────────────────────
 _AES_SALT = b'ADHITHIYA-DASHBOARD-v1'
+
+# Session tokens now expire: sliding 12h (refreshed on every authenticated
+# request). Previously tokens lived forever and the set grew unbounded.
+_TOKEN_TTL_SECS = 12 * 3600
+# Login brute-force damper: N failed key guesses inside the window locks
+# further attempts (the one-time key is only 6 chars / ~30 bits).
+_LOGIN_FAIL_LIMIT = 5
+_LOGIN_FAIL_WINDOW = 300.0
 
 
 def _derive_key(session_key: str) -> bytes:
@@ -193,8 +220,12 @@ def _ensure_network_access(port: int) -> None:
 
         # ── Try running directly (succeeds when already admin) ────────────────
         try:
+            # cmd /c + CREATE_NO_WINDOW: batch files can't run via
+            # CreateProcess directly, and shell=True was a quote-stripping
+            # footgun for spaced temp paths.
             r = subprocess.run(
-                [bat_path], capture_output=True, timeout=8, shell=True
+                ["cmd", "/c", bat_path], capture_output=True, timeout=8,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)
             )
             if r.returncode == 0:
                 print(f"[Dashboard] Firewall configured for port {port}.")
@@ -303,7 +334,8 @@ def _ensure_crypto_js() -> None:
         print(f"[Dashboard] Encryption will fall back to CDN load on client.")
 
 
-_ensure_crypto_js()
+# NOTE: CryptoJS is fetched lazily from serve() — calling _ensure_crypto_js()
+# at import time blocked/offlined every `import dashboard.server`.
 
 
 # ── helpers ───────────────────────────────────────────────────────────────────
@@ -441,6 +473,8 @@ class DashboardServer:
     def __init__(self):
         self._ip                          = _local_ip()
         self._tokens: set[str]            = set()
+        self._token_expiry: dict[str, float] = {}  # auth_token → deadline
+        self._login_fails: list[float]    = []   # failed key-guess timestamps
         self._token_keys: dict[str, str]  = {}   # auth_token → session_key
         self._aes_cache:  dict[str, bytes]= {}   # session_key → AES bytes
         self._clients: set[WebSocket]     = set()
@@ -493,6 +527,49 @@ class DashboardServer:
             return _decrypt_cbc(self._aes_key(sk), enc_b64)
         except Exception:
             return None
+
+    # ── session-token lifecycle ───────────────────────────────────────────────
+
+    def _new_token(self, session_key: str) -> str:
+        """Mint a bearer token with a sliding 12h deadline (prunes stale ones)."""
+        self._prune_tokens()
+        tok = secrets.token_urlsafe(32)
+        self._tokens.add(tok)
+        self._token_expiry[tok] = time.time() + _TOKEN_TTL_SECS
+        self._token_keys[tok] = session_key
+        return tok
+
+    def _prune_tokens(self) -> None:
+        now = time.time()
+        for tok in [t for t, exp in self._token_expiry.items() if exp < now]:
+            self._tokens.discard(tok)
+            self._token_expiry.pop(tok, None)
+            self._token_keys.pop(tok, None)
+
+    def _token_ok(self, tok: str) -> bool:
+        """True for a live session token; expiry slides forward on use and
+        dead tokens are removed instead of accumulating forever."""
+        if not tok or tok not in self._tokens:
+            return False
+        exp = self._token_expiry.get(tok, 0.0)
+        if exp < time.time():
+            self._tokens.discard(tok)
+            self._token_expiry.pop(tok, None)
+            self._token_keys.pop(tok, None)
+            return False
+        self._token_expiry[tok] = time.time() + _TOKEN_TTL_SECS
+        return True
+
+    def _login_locked(self) -> bool:
+        """Rate-limit key guesses: ≥5 failures in 5 minutes → locked out."""
+        now = time.time()
+        self._login_fails = [t for t in self._login_fails
+                             if now - t < _LOGIN_FAIL_WINDOW]
+        del self._login_fails[:-_LOGIN_FAIL_LIMIT * 2]   # bound memory
+        return len(self._login_fails) >= _LOGIN_FAIL_LIMIT
+
+    def _login_failed(self) -> None:
+        self._login_fails.append(time.time())
 
     # ── callbacks ────────────────────────────────────────────────────────
 
@@ -549,7 +626,7 @@ class DashboardServer:
 
         def _auth(req: Request) -> bool:
             tok = req.headers.get("authorization", "").removeprefix("Bearer ").strip()
-            return bool(tok) and tok in self._tokens
+            return self._token_ok(tok)
 
         # serve CryptoJS from local cache, fallback to CDN redirect
         @app.get("/static/crypto.js")
@@ -579,11 +656,15 @@ class DashboardServer:
             body    = await req.json()
             entered = str(body.get("pin", "")).strip().upper()
             now     = time.time()
+            if self._login_locked():
+                return JSONResponse(
+                    {"ok": False,
+                     "error": "Too many attempts — wait a few minutes"},
+                    status_code=429)
             if entered in self._pending_keys and self._pending_keys[entered] > now:
                 del self._pending_keys[entered]          # one-time use
-                tok = secrets.token_urlsafe(32)
-                self._tokens.add(tok)
-                self._token_keys[tok] = entered
+                tok = self._new_token(entered)
+                self._login_fails.clear()
                 self._aes_key(entered)                   # pre-derive & cache
                 if self._connect_callback:
                     self._connect_callback()
@@ -592,6 +673,7 @@ class DashboardServer:
                 ))
                 # Bearer token in response body — no cookies needed (works on any browser/HTTP)
                 return JSONResponse({"ok": True, "token": tok})
+            self._login_failed()
             return JSONResponse({"ok": False, "error": "Invalid or expired key"},
                                 status_code=401)
 
@@ -599,7 +681,12 @@ class DashboardServer:
         async def auto_login(key: str = ""):
             """QR code target — validates one-time key, creates session, redirects phone."""
             now = time.time()
+            if self._login_locked():
+                return HTMLResponse(
+                    "Too many attempts — wait a few minutes.",
+                    status_code=429)
             if not key or key not in self._pending_keys or self._pending_keys[key] <= now:
+                self._login_failed()
                 return HTMLResponse("""<!DOCTYPE html>
 <html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width">
 <style>
@@ -612,10 +699,9 @@ class DashboardServer:
 </div></body></html>""")
 
             del self._pending_keys[key]
-            tok     = secrets.token_urlsafe(32)
+            self._login_fails.clear()
+            tok     = self._new_token(key)
             dev_tok = secrets.token_urlsafe(32)
-            self._tokens.add(tok)
-            self._token_keys[tok] = key
             self._aes_key(key)
             self._device_sessions[dev_tok] = {"session_key": key}
 
@@ -653,9 +739,7 @@ class DashboardServer:
             if not dev_tok or dev_tok not in self._device_sessions:
                 return JSONResponse({"ok": False}, status_code=401)
             session_key = self._device_sessions[dev_tok]["session_key"]
-            tok = secrets.token_urlsafe(32)
-            self._tokens.add(tok)
-            self._token_keys[tok] = session_key
+            tok = self._new_token(session_key)
             self._aes_key(session_key)
             if self._connect_callback:
                 self._connect_callback()
@@ -672,6 +756,25 @@ class DashboardServer:
             count = len(self._device_sessions)
             self._device_sessions.clear()
             return JSONResponse({"ok": True, "revoked": count})
+
+        # ── Learned-fix curation (human-in-the-loop quality gate) ────────────
+        @app.get("/api/learned")
+        async def learned_list(req: Request):
+            if not _auth(req):
+                return JSONResponse({"error": "Unauthorized"}, status_code=401)
+            from memory.self_learning import learned_entries
+            return JSONResponse({"entries": await asyncio.to_thread(
+                learned_entries)})
+
+        @app.delete("/api/learned/{tool}/{index}")
+        async def learned_delete(tool: str, index: int, req: Request):
+            if not _auth(req):
+                return JSONResponse({"error": "Unauthorized"}, status_code=401)
+            from memory.self_learning import delete_learned_entry
+            ok = await asyncio.to_thread(delete_learned_entry, tool, index)
+            if not ok:
+                return JSONResponse({"error": "Not found"}, status_code=404)
+            return JSONResponse({"ok": True})
 
         @app.post("/api/command")
         async def command(req: Request):
@@ -705,7 +808,7 @@ class DashboardServer:
         @app.websocket("/ws/phone-audio")
         async def phone_audio_ws(websocket: WebSocket, token: str = ""):
             tok = token.strip()
-            if not tok or tok not in self._tokens:
+            if not self._token_ok(tok):
                 await websocket.close(code=4001)
                 return
             await websocket.accept()
@@ -808,7 +911,7 @@ class DashboardServer:
         async def download_file(filename: str, token: str = ""):
             # Auth via query param — browser <a download> can't send custom headers
             tok = token.strip()
-            if not tok or tok not in self._tokens:
+            if not self._token_ok(tok):
                 return JSONResponse({"error": "Unauthorized"}, status_code=401)
             safe = re.sub(r'[/\\]', '', filename)
             path = self._uploads_dir / safe
@@ -819,7 +922,7 @@ class DashboardServer:
         @app.websocket("/ws")
         async def ws_ep(websocket: WebSocket, token: str = ""):
             tok = token.strip()
-            if not tok or tok not in self._tokens:
+            if not self._token_ok(tok):
                 await websocket.close(code=4001)
                 return
             await websocket.accept()
@@ -854,9 +957,9 @@ class DashboardServer:
         User types IP:8001 → Chrome tries https → self-signed cert warning → accept once → done."""
         ssl_key  = BASE_DIR / "config" / "certs" / "adhithiya.key"
         ssl_cert = BASE_DIR / "config" / "certs" / "adhithiya.crt"
-        asyncio.get_event_loop().run_in_executor(None, _ensure_network_access, PORT + 1)
+        asyncio.get_running_loop().run_in_executor(None, _ensure_network_access, PORT + 1)
         cfg = uvicorn.Config(
-            self.app, host="0.0.0.0", port=PORT + 1, log_level="warning",
+            self.app, host=_dashboard_host(), port=PORT + 1, log_level="warning",
             ssl_keyfile=str(ssl_key), ssl_certfile=str(ssl_cert),
         )
         print(f"[Dashboard] Manual entry:  {self._ip}:{PORT + 1}  (type in browser, accept cert once)")
@@ -870,7 +973,10 @@ class DashboardServer:
 
         # Firewall setup runs in a thread — uvicorn starts immediately,
         # no waiting for UAC dialogs or subprocess timeouts.
-        asyncio.get_event_loop().run_in_executor(None, _ensure_network_access, PORT)
+        asyncio.get_running_loop().run_in_executor(None, _ensure_network_access, PORT)
+
+        # One-time CryptoJS fetch (was import-time — see NOTE above)
+        asyncio.get_running_loop().run_in_executor(None, _ensure_crypto_js)
 
         # Generate the TLS pair on first run so no private key ships in the repo.
         _ensure_certs()
@@ -883,7 +989,7 @@ class DashboardServer:
             asyncio.create_task(self._serve_alias())
 
         cfg = uvicorn.Config(
-            self.app, host="0.0.0.0", port=PORT, log_level="warning",
+            self.app, host=_dashboard_host(), port=PORT, log_level="warning",
             **({"ssl_keyfile": str(ssl_key), "ssl_certfile": str(ssl_cert)} if use_ssl else {}),
         )
 

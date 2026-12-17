@@ -162,11 +162,15 @@ def set_wallpaper(image_path: str) -> str:
             if path.suffix.lower() in {".webp", ".png"}:
                 try:
                     from PIL import Image
-                    bmp_path = Path(tempfile.mktemp(suffix=".bmp"))
+                    # mkstemp, not mktemp — the old call raced a predictable
+                    # temp name (TOCTOU) on the way to setting the wallpaper
+                    fd, bmp_name = tempfile.mkstemp(suffix=".bmp")
+                    os.close(fd)
+                    bmp_path = Path(bmp_name)
                     Image.open(path).convert("RGB").save(bmp_path, "BMP")
                     path = bmp_path
                 except ImportError:
-                    pass 
+                    pass
             ctypes.windll.user32.SystemParametersInfoW(20, 0, str(path), 3)
             return f"Wallpaper set: {path.name}"
 
@@ -175,7 +179,7 @@ def set_wallpaper(image_path: str) -> str:
                 f'tell application "System Events" to tell every desktop to '
                 f'set picture to POSIX file "{path}"'
             )
-            subprocess.run(["osascript", "-e", script], capture_output=True)
+            subprocess.run(["osascript", "-e", script], capture_output=True, timeout=30 )
             return f"Wallpaper set: {path.name}"
 
         else:
@@ -186,11 +190,11 @@ def set_wallpaper(image_path: str) -> str:
                 subprocess.run([
                     "gsettings", "set", "org.gnome.desktop.background",
                     "picture-uri", uri
-                ], capture_output=True)
+                ], capture_output=True, timeout=30 )
                 subprocess.run([
                     "gsettings", "set", "org.gnome.desktop.background",
                     "picture-uri-dark", uri
-                ], capture_output=True)
+                ], capture_output=True, timeout=30 )
 
             elif "kde" in desktop_env:
                 # KDE Plasma
@@ -207,20 +211,20 @@ for (var i = 0; i < allDesktops.length; i++) {{
                     ["qdbus", "org.kde.plasmashell", "/PlasmaShell",
                      "org.kde.PlasmaShell.evaluateScript", script],
                     capture_output=True
-                )
+                , timeout=30 )
 
             elif "xfce" in desktop_env:
                 subprocess.run([
                     "xfconf-query", "-c", "xfce4-desktop",
                     "-p", "/backdrop/screen0/monitor0/workspace0/last-image",
                     "-s", str(path)
-                ], capture_output=True)
+                ], capture_output=True, timeout=30 )
 
             else:
                 result = subprocess.run(
                     ["feh", "--bg-scale", str(path)],
                     capture_output=True
-                )
+                , timeout=30 )
                 if result.returncode != 0:
                     return (
                         f"Could not set wallpaper automatically on {desktop_env}. "
@@ -267,7 +271,7 @@ def get_current_wallpaper() -> str:
             result = subprocess.run(
                 ["osascript", "-e", script],
                 capture_output=True, text=True
-            )
+            , timeout=30 )
             return f"Current wallpaper: {result.stdout.strip()}"
 
         else:
@@ -276,7 +280,7 @@ def get_current_wallpaper() -> str:
                 result = subprocess.run(
                     ["gsettings", "get", "org.gnome.desktop.background", "picture-uri"],
                     capture_output=True, text=True
-                )
+                , timeout=30 )
                 return f"Current wallpaper: {result.stdout.strip()}"
             return "Wallpaper path retrieval not supported for this desktop environment."
 

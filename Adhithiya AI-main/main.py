@@ -67,9 +67,12 @@ from memory.memory_manager import (
 )
 from memory.adaptive_learning import (
     learn_from_user_text, record_tool_outcome, format_learning_for_prompt,
+    format_tool_stats_for_prompt,
 )
 from memory.self_learning import (
-    learn_from_failure, format_learned_for_prompt,
+    learn_from_failure, format_learned_for_prompt, attach_learned_fix,
+    note_execution_outcome, format_recipes_for_prompt, summarize_learned,
+    redact_for_log,
 )
 
 from actions.file_processor import file_processor
@@ -890,6 +893,7 @@ class AdhithiyaAssistant:
         # Self-learning: dedup + cooldown so a single problem is researched once
         # per session instead of spamming searches in a retry loop.
         self._learned_this_session: set[str] = set()
+        self._auto_retried: set[str] = set()   # one learned-fix retry per tool/session
         self._learn_cooldown_until = 0.0
         _core_names = {t["name"] for t in TOOL_DECLARATIONS}
         self._plugin_registry = discover_plugins(
@@ -923,8 +927,10 @@ class AdhithiyaAssistant:
         """
         Self-learning: on a technical tool failure, search for relevant sources
         in the background. Report guidance only after it has been evidence-checked
-        and successfully saved; future prompts receive it as tentative source-backed
-        data. Never retry the failed action automatically.
+        and successfully saved. When a verified fix IS saved, queue exactly one
+        automatic follow-up turn that tells the model to retry the failed task
+        with that fix (guarded per tool, per session — a failing retry can never
+        loop). Failures without a verified fix are never retried.
 
         Guarded by a per-session dedup set + cooldown so a retry loop can never
         turn into a search storm. Fire-and-forget — never blocks the turn.
@@ -956,10 +962,23 @@ class AdhithiyaAssistant:
                     self.ui.write_log(f"LEARN: no verified fix was found or saved for '{name}'.")
                     return
                 self.ui.write_log(f"LEARN: evidence-backed guidance saved for '{name}'.")
-                self.speak(
-                    f"I found relevant search evidence for '{name}' and saved the guidance. "
-                    "I have not retried the action."
+                # Auto-execute: one learned-fix retry per tool per session.
+                if self.ui.muted or name in self._auto_retried:
+                    return
+                self._auto_retried.add(name)
+                self.ui.write_log(
+                    f"LEARN: auto-retrying '{name}' once with the learned fix.")
+                self.speak(f"I found a verified fix for {name} — retrying now.")
+                retry_text = (
+                    f"[AUTO-RETRY] The previous attempt at '{name}' failed. "
+                    f"A verified fix was just learned: {guidance[:400]} "
+                    f"Now retry '{name}' once using this fix and report the "
+                    "actual tool outcome. Never claim success the tool did not report."
                 )
+                try:
+                    self._transcript_queue.put_nowait(retry_text)
+                except asyncio.QueueFull:
+                    pass
 
             asyncio.run_coroutine_threadsafe(_do(), loop)
         except Exception:  # noqa: BLE001 - learning is best-effort
@@ -972,6 +991,16 @@ class AdhithiyaAssistant:
         # command is handled locally, so existing chat behavior is unchanged.
         stripped = text.strip()
         lowered = stripped.lower()
+        if lowered in {"/learned", "/fixes", "/recipes"}:
+            # Transparency: recite what the learning layer has verified.
+            self.ui.write_log(f"You: {stripped}")
+            try:
+                digest = summarize_learned()
+            except Exception as e:  # noqa: BLE001
+                digest = f"Could not read learned fixes: {e}"
+            self.ui.write_log(f"[Learned] {digest}")
+            self.speak(digest)
+            return
         if lowered in {"/agent status", "/agent reset"} or lowered.startswith("/agent plan "):
             self.ui.write_log(f"You: {stripped}")
             if lowered == "/agent status":
@@ -1076,9 +1105,47 @@ class AdhithiyaAssistant:
         self.ui.write_log(f"ERR: {tool_name} — {short}")
         self.speak(f"Sir, {tool_name} encountered an error. {short}")
 
+    @staticmethod
+    def _prompt_static_sig() -> tuple:
+        """mtime signature of every file the static prompt half depends on."""
+        from memory.memory_manager import MEMORY_PATH
+        from memory.self_learning import LEARNED_PATH
+        sig = []
+        for _p in (API_CONFIG_PATH, PROMPT_PATH, MEMORY_PATH, LEARNED_PATH):
+            try:
+                sig.append(_p.stat().st_mtime_ns)
+            except OSError:
+                sig.append(0)
+        return tuple(sig)
+
     def _build_system_prompt(self) -> str:
         from datetime import datetime
 
+        # Time context is the only part that changes every turn — keep it
+        # fresh and cheap.
+        now = datetime.now()
+        time_str = now.strftime("%A, %B %d, %Y — %I:%M %p")
+        time_ctx = (
+            f"[CURRENT DATE & TIME]\n"
+            f"Right now it is: {time_str}\n"
+            f"Use this to calculate exact times for reminders.\n\n"
+        )
+
+        # Everything else depends only on files on disk (config, prompt,
+        # memory, learned fixes). Build once and reuse until an mtime moves —
+        # this method runs on EVERY chat turn, right before the API call.
+        sig = self._prompt_static_sig()
+        if getattr(self, "_sys_static_sig", None) != sig:
+            self._sys_static_cache = self._build_static_prompt_parts()
+            self._sys_static_sig = sig
+        return "\n".join([time_ctx] + list(self._sys_static_cache))
+
+    def _build_static_prompt_parts(self) -> list[str]:
+        """Static half of the system prompt (config/memory/learned/prompt).
+
+        Refreshes the side-effect attributes callers rely on: _asst_name,
+        _prebuffer_ms, _output_blocksize, _owner_name.
+        """
         # Load customization from config
         try:
             _cfg = json.loads(open(API_CONFIG_PATH, encoding="utf-8").read())
@@ -1110,15 +1177,9 @@ class AdhithiyaAssistant:
         mem_str    = format_memory_for_prompt(memory)[:1200]
         learning_str = format_learning_for_prompt(memory)[:800]
         learned_str  = format_learned_for_prompt()[:800]
+        tool_stats_str = format_tool_stats_for_prompt(memory)[:300]
+        recipes_str = format_recipes_for_prompt()[:400]
         sys_prompt = _load_system_prompt()
-
-        now      = datetime.now()
-        time_str = now.strftime("%A, %B %d, %Y — %I:%M %p")
-        time_ctx = (
-            f"[CURRENT DATE & TIME]\n"
-            f"Right now it is: {time_str}\n"
-            f"Use this to calculate exact times for reminders.\n\n"
-        )
 
         # Identity injection — overrides any hardcoded name in prompt.txt
         self._owner_name = _user_name
@@ -1155,15 +1216,19 @@ class AdhithiyaAssistant:
             "or an unrelated 'yes' as confirmation.\n\n"
         )
 
-        parts = [time_ctx, identity_ctx, nature_ctx]
+        parts = [identity_ctx, nature_ctx]
         if mem_str:
             parts.append(mem_str)
         if learning_str:
             parts.append(learning_str)
+        if tool_stats_str:
+            parts.append(tool_stats_str)
+        if recipes_str:
+            parts.append(recipes_str)
         if learned_str:
             parts.append(learned_str)
         parts.append(sys_prompt)
-        return "\n".join(parts)
+        return parts
 
     def _openai_tools(self) -> list[dict]:
         """All tool declarations (core + plugins) in OpenAI function format."""
@@ -1175,8 +1240,23 @@ class AdhithiyaAssistant:
         name = fc.name
         args = dict(fc.args or {})
 
-        print(f"[ADHITHIYA] 🔧 {name}  {args}")
+        print(f"[ADHITHIYA] 🔧 {name}  {redact_for_log(args, 400)}")
         self.ui.set_state("THINKING")
+
+        # Circuit breaker: 3 quick failures → cooldown. Block BEFORE dispatch
+        # (no grading side effects — nothing was actually attempted).
+        from core.circuit import should_block as _circuit_open
+        if _circuit_open(name):
+            hint = attach_learned_fix(name, "").strip()
+            if not hint:
+                hint = (f"{name} failed 3 times in a row — research the "
+                        "cause before calling it again.")
+            blocked = (f"⚠️ {name} is cooling down after repeated failures "
+                       f"— {hint}")
+            if not self.ui.muted:
+                self.ui.set_state("LISTENING")
+            print(f"[ADHITHIYA] 📤 {name} → {redact_for_log(blocked, 80)}")
+            return _FR(id=fc.id, name=name, response={"result": blocked})
 
         if name == "save_memory":
             category = args.get("category", "notes")
@@ -1184,7 +1264,7 @@ class AdhithiyaAssistant:
             value    = args.get("value", "")
             if key and value:
                 update_memory({category: {key: {"value": value}}})
-                print(f"[Memory] 💾 save_memory: {category}/{key} = {value}")
+                print(f"[Memory] 💾 save_memory: {category}/{key} = {redact_for_log(value, 120)}")
             if not self.ui.muted:
                 self.ui.set_state("LISTENING")
             record_tool_outcome(name, True)
@@ -1193,7 +1273,7 @@ class AdhithiyaAssistant:
                 response={"result": "ok", "silent": True}
             )
 
-        loop   = asyncio.get_event_loop()
+        loop   = asyncio.get_running_loop()
         result = "Done."
 
         try:
@@ -1411,16 +1491,41 @@ class AdhithiyaAssistant:
             self.speak_error(name, e)
             record_tool_outcome(name, False)
             self._maybe_learn(name, args, e)
+            try:
+                from core.circuit import record_failure as _cb_fail
+                _cb_fail(name)
+            except Exception:
+                pass
         else:
             ok = not is_tool_failure(result)
             record_tool_outcome(name, ok)
+            try:
+                from core.circuit import record_failure as _cb_fail
+                from core.circuit import record_success as _cb_ok
+                if ok:
+                    _cb_ok(name)
+                else:
+                    _cb_fail(name)
+            except Exception:
+                pass
             if not ok and is_learnable_failure(result):
                 self._maybe_learn(name, args, result)
+
+        # Grading loop: this execution's REAL outcome scores the fix that was
+        # attached on the previous failure (environment signal, not self-
+        # report; None = no actual attempt, pending fix stays). Then attach
+        # any on-file fix for this failure so the retry — same turn, through
+        # the same confirmation gates — uses the learned approach.
+        if "confirmation required" in str(result).lower():
+            note_execution_outcome(name, None)
+        else:
+            note_execution_outcome(name, not is_tool_failure(result))
+        result = attach_learned_fix(name, result)
 
         if not self.ui.muted:
             self.ui.set_state("LISTENING")
 
-        print(f"[ADHITHIYA] 📤 {name} → {str(result)[:80]}")
+        print(f"[ADHITHIYA] 📤 {name} → {redact_for_log(result, 80)}")
         return _FR(
             id=fc.id, name=name,
             response={"result": result}
@@ -1445,6 +1550,11 @@ class AdhithiyaAssistant:
             action = str(args.get("action", "")).lower().strip()
             if action == "clean":
                 return "clean the desktop"
+            if action == "task":
+                # action=task exec()s model-generated code in a sandbox —
+                # never let a prompt-injected reply run it without the user
+                return ("run AI-generated code on this computer to: "
+                        + str(args.get("task") or "the requested desktop task")[:80])
         return None
 
     # ── Voice pipeline (mic → Whisper → LLM + tools → TTS → speakers) ─────────
@@ -1883,7 +1993,7 @@ class AdhithiyaAssistant:
                     warm = True
 
                 try:
-                    await asyncio.get_event_loop().run_in_executor(
+                    await asyncio.get_running_loop().run_in_executor(
                         self._audio_executor, stream.write, bytes(batch)
                     )
                 except (RuntimeError, asyncio.CancelledError):
@@ -1912,7 +2022,7 @@ class AdhithiyaAssistant:
         time_str = datetime.now().strftime("%H:%M")
 
         # Start fetching news immediately — runs in parallel while phase 1 plays
-        loop = asyncio.get_event_loop()
+        loop = asyncio.get_running_loop()
         news_future = loop.run_in_executor(None, _fetch_news_sync, "top world news today")
 
         await asyncio.sleep(0.3)
@@ -2196,7 +2306,7 @@ class AdhithiyaAssistant:
     # ── main loop ───────────────────────────────────────────────────────────
 
     async def run(self):
-        self._loop = asyncio.get_event_loop()
+        self._loop = asyncio.get_running_loop()
         self._speak_queue = asyncio.Queue(maxsize=200)
         self._transcript_queue = asyncio.Queue(maxsize=20)
         self.audio_in_queue = asyncio.Queue(maxsize=AUDIO_INPUT_QUEUE_LIMIT)
@@ -2273,7 +2383,12 @@ class AdhithiyaAssistant:
             self._last_transcript_ts = _now
             self.ui.set_state("THINKING")
             try:
-                answer = await self._chat_turn(user_text)
+                # Synthetic learned-fix retries are driven by the learning
+                # layer — don't log them as user speech or feed the
+                # teaching parser with machine-generated text.
+                _auto_retry = user_text.startswith("[AUTO-RETRY]")
+                answer = await self._chat_turn(user_text,
+                                               log_as_user=not _auto_retry)
             except Exception as e:
                 print(f"[ADHITHIYA] Turn error: {e}")
                 self.ui.write_log(f"ERR: {e}")
@@ -2306,13 +2421,14 @@ def _ensure_offline_hearing(ui) -> None:
         return
 
     py = sys.version_info[:2]
-    supported = (
-        ((3, 11), (3, 12), (3, 13), (3, 14))
-        if sys.platform == "win32"
-        else ((3, 11), (3, 12))
-    )
-    if py not in supported:
-        versions = "3.11–3.14" if sys.platform == "win32" else "3.11 or 3.12"
+    if sys.platform == "win32":
+        # ctranslate2/faster-whisper ship Windows wheels through 3.15
+        supported = (3, 11) <= py <= (3, 15)
+        versions = "3.11–3.15"
+    else:
+        supported = py in ((3, 11), (3, 12))
+        versions = "3.11 or 3.12"
+    if not supported:
         ui.write_log(f"SYS: 🎧 Fully-offline hearing needs Python {versions} "
                      f"(this app runs {py[0]}.{py[1]}). Use a supported Python "
                      "or add a free Groq key for speech-to-text.")
@@ -2357,7 +2473,17 @@ def main():
         ui.wait_for_api_key()
         assistant = AdhithiyaAssistant(ui)
         try:
-            from core.llm import provider, _ollama_health, prewarm_local
+            # Startup "sleep" pass — prune retired/stale learned fixes
+            # in the background of an already-daemon thread.
+            from memory.self_learning import consolidate_learned
+            stats = consolidate_learned()
+            if stats.get("dropped"):
+                print(f"[Learn] Consolidation dropped {stats['dropped']} "
+                      f"stale entries ({stats['tools']} tools kept).")
+        except Exception:
+            pass
+        try:
+            from core.llm import provider, _ollama_health, gateway_health, prewarm_local
             if provider() in ("local", "builtin"):
                 _ensure_offline_hearing(ui)
             if provider() == "local":
@@ -2398,6 +2524,14 @@ def main():
                            "(compile/download/start).")
                 threading.Thread(target=_auto_brain, daemon=True,
                                  name="brain-bootstrap").start()
+            elif provider() == "gateway":
+                # Probe the gateway (FreeLLMAPI / OpenRouter / any
+                # OpenAI-compatible endpoint) so a dead gateway or a bad key
+                # is named in plain words at boot instead of on first reply.
+                ok, msg = gateway_health()
+                tag = "✅" if ok else "⚠"
+                ui.write_log(f"SYS: {tag} {msg}")
+                print(f"[ADHITHIYA] Gateway: {tag} {msg}")
         except Exception:
             pass
         try:
