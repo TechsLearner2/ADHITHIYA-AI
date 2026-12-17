@@ -24,52 +24,52 @@ _WEB_SERVICE_URLS = {
 # Exact aliases only. Web services intentionally do not appear here: use
 # browser_control for sites so they open in the user's normal browser/profile.
 _APP_ALIASES: dict[str, dict[str, str | None]] = {
-    "chrome":             {"Windows": "chrome",                  "Darwin": "Google Chrome",        "Linux": "google-chrome"},
-    "google chrome":      {"Windows": "chrome",                  "Darwin": "Google Chrome",        "Linux": "google-chrome"},
-    "firefox":            {"Windows": "firefox",                 "Darwin": "Firefox",              "Linux": "firefox"},
-    "edge":               {"Windows": "msedge",                  "Darwin": "Microsoft Edge",       "Linux": "microsoft-edge"},
-    "microsoft edge":     {"Windows": "msedge",                  "Darwin": "Microsoft Edge",       "Linux": "microsoft-edge"},
-    "brave":              {"Windows": "brave",                   "Darwin": "Brave Browser",        "Linux": "brave-browser"},
-    "opera":              {"Windows": "opera",                   "Darwin": "Opera",                "Linux": "opera"},
-    "safari":             {"Windows": None,                       "Darwin": "Safari",               "Linux": None},
-    "whatsapp":           {"Windows": "WhatsApp",                "Darwin": "WhatsApp",             "Linux": "whatsapp"},
-    "telegram":           {"Windows": "Telegram",                "Darwin": "Telegram",             "Linux": "telegram"},
-    "discord":            {"Windows": "Discord",                 "Darwin": "Discord",              "Linux": "discord"},
-    "slack":              {"Windows": "Slack",                   "Darwin": "Slack",                "Linux": "slack"},
-    "zoom":               {"Windows": "Zoom",                    "Darwin": "zoom.us",              "Linux": "zoom"},
-    "teams":              {"Windows": "Microsoft Teams",       "Darwin": "Microsoft Teams",      "Linux": "teams"},
-    "skype":              {"Windows": "skype",                   "Darwin": "Skype",                "Linux": "skype"},
-    "signal":             {"Windows": "signal",                  "Darwin": "Signal",               "Linux": "signal"},
-    "spotify":            {"Windows": "Spotify",                 "Darwin": "Spotify",              "Linux": "spotify"},
-    "vlc":                {"Windows": "vlc",                     "Darwin": "VLC",                  "Linux": "vlc"},
-    "vscode":             {"Windows": "code",                    "Darwin": "Visual Studio Code",   "Linux": "code"},
-    "visual studio code": {"Windows": "code",                    "Darwin": "Visual Studio Code",   "Linux": "code"},
-    "code":               {"Windows": "code",                    "Darwin": "Visual Studio Code",   "Linux": "code"},
-    "terminal":           {"Windows": "wt",                      "Darwin": "Terminal",             "Linux": "x-terminal-emulator"},
-    "cmd":                {"Windows": "cmd.exe",                 "Darwin": None,                   "Linux": None},
-    "powershell":         {"Windows": "powershell.exe",          "Darwin": None,                   "Linux": None},
-    "postman":            {"Windows": "Postman",                 "Darwin": "Postman",              "Linux": "postman"},
-    "figma":              {"Windows": "Figma",                   "Darwin": "Figma",                "Linux": "figma"},
-    "blender":            {"Windows": "blender",                 "Darwin": "Blender",              "Linux": "blender"},
-    "word":               {"Windows": "winword",                 "Darwin": "Microsoft Word",       "Linux": None},
-    "excel":              {"Windows": "excel",                   "Darwin": "Microsoft Excel",      "Linux": None},
-    "powerpoint":         {"Windows": "powerpnt",                "Darwin": "Microsoft PowerPoint", "Linux": None},
-    "libreoffice":        {"Windows": "soffice",                 "Darwin": "LibreOffice",          "Linux": "libreoffice"},
-    "notepad":            {"Windows": "notepad.exe",             "Darwin": "TextEdit",             "Linux": "gedit"},
-    "textedit":           {"Windows": "notepad.exe",             "Darwin": "TextEdit",             "Linux": "gedit"},
-    "explorer":           {"Windows": "explorer.exe",            "Darwin": "Finder",               "Linux": "nautilus"},
-    "file explorer":      {"Windows": "explorer.exe",            "Darwin": "Finder",               "Linux": "nautilus"},
-    "finder":             {"Windows": None,                       "Darwin": "Finder",               "Linux": None},
-    "task manager":       {"Windows": "taskmgr.exe",             "Darwin": "Activity Monitor",     "Linux": "gnome-system-monitor"},
-    "settings":           {"Windows": "ms-settings:",            "Darwin": "System Settings",      "Linux": "gnome-control-center"},
-    "calculator":         {"Windows": "calc.exe",                "Darwin": "Calculator",           "Linux": "gnome-calculator"},
-    "paint":              {"Windows": "mspaint.exe",             "Darwin": None,                   "Linux": None},
-    "notion":             {"Windows": "Notion",                  "Darwin": "Notion",               "Linux": "notion"},
-    "obsidian":           {"Windows": "Obsidian",                "Darwin": "Obsidian",             "Linux": "obsidian"},
-    "capcut":             {"Windows": "CapCut",                  "Darwin": "CapCut",               "Linux": "capcut"},
-    "steam":              {"Windows": "steam",                   "Darwin": "Steam",                "Linux": "steam"},
-    "epic":               {"Windows": "EpicGamesLauncher",       "Darwin": "Epic Games Launcher",  "Linux": None},
-    "epic games":         {"Windows": "EpicGamesLauncher",       "Darwin": "Epic Games Launcher",  "Linux": None},
+    "chrome":             {"Windows": "chrome", "Linux": "google-chrome"},
+    "google chrome":      {"Windows": "chrome", "Linux": "google-chrome"},
+    "firefox":            {"Windows": "firefox", "Linux": "firefox"},
+    "edge":               {"Windows": "msedge", "Linux": "microsoft-edge"},
+    "microsoft edge":     {"Windows": "msedge", "Linux": "microsoft-edge"},
+    "brave":              {"Windows": "brave", "Linux": "brave-browser"},
+    "opera":              {"Windows": "opera", "Linux": "opera"},
+    "safari":             {"Windows": None, "Linux": None},
+    "whatsapp":           {"Windows": "WhatsApp", "Linux": "whatsapp"},
+    "telegram":           {"Windows": "Telegram", "Linux": "telegram"},
+    "discord":            {"Windows": "Discord", "Linux": "discord"},
+    "slack":              {"Windows": "Slack", "Linux": "slack"},
+    "zoom":               {"Windows": "Zoom", "Linux": "zoom"},
+    "teams":              {"Windows": "Microsoft Teams", "Linux": "teams"},
+    "skype":              {"Windows": "skype", "Linux": "skype"},
+    "signal":             {"Windows": "signal", "Linux": "signal"},
+    "spotify":            {"Windows": "Spotify", "Linux": "spotify"},
+    "vlc":                {"Windows": "vlc", "Linux": "vlc"},
+    "vscode":             {"Windows": "code", "Linux": "code"},
+    "visual studio code": {"Windows": "code", "Linux": "code"},
+    "code":               {"Windows": "code", "Linux": "code"},
+    "terminal":           {"Windows": "wt", "Linux": "x-terminal-emulator"},
+    "cmd":                {"Windows": "cmd.exe", "Linux": None},
+    "powershell":         {"Windows": "powershell.exe", "Linux": None},
+    "postman":            {"Windows": "Postman", "Linux": "postman"},
+    "figma":              {"Windows": "Figma", "Linux": "figma"},
+    "blender":            {"Windows": "blender", "Linux": "blender"},
+    "word":               {"Windows": "winword", "Linux": None},
+    "excel":              {"Windows": "excel", "Linux": None},
+    "powerpoint":         {"Windows": "powerpnt", "Linux": None},
+    "libreoffice":        {"Windows": "soffice", "Linux": "libreoffice"},
+    "notepad":            {"Windows": "notepad.exe", "Linux": "gedit"},
+    "textedit":           {"Windows": "notepad.exe", "Linux": "gedit"},
+    "explorer":           {"Windows": "explorer.exe", "Linux": "nautilus"},
+    "file explorer":      {"Windows": "explorer.exe", "Linux": "nautilus"},
+    "finder":             {"Windows": None, "Linux": None},
+    "task manager":       {"Windows": "taskmgr.exe", "Linux": "gnome-system-monitor"},
+    "settings":           {"Windows": "ms-settings:", "Linux": "gnome-control-center"},
+    "calculator":         {"Windows": "calc.exe", "Linux": "gnome-calculator"},
+    "paint":              {"Windows": "mspaint.exe", "Linux": None},
+    "notion":             {"Windows": "Notion", "Linux": "notion"},
+    "obsidian":           {"Windows": "Obsidian", "Linux": "obsidian"},
+    "capcut":             {"Windows": "CapCut", "Linux": "capcut"},
+    "steam":              {"Windows": "steam", "Linux": "steam"},
+    "epic":               {"Windows": "EpicGamesLauncher", "Linux": None},
+    "epic games":         {"Windows": "EpicGamesLauncher", "Linux": None},
 }
 
 
@@ -140,26 +140,6 @@ def _launch_windows(app_name: str) -> bool:
     return False
 
 
-def _launch_macos(app_name: str) -> bool:
-    candidates = [app_name]
-    if not app_name.casefold().endswith(".app"):
-        candidates.append(f"{app_name}.app")
-    for candidate in candidates:
-        try:
-            result = subprocess.run(
-                ["open", "-a", candidate],
-                capture_output=True,
-                timeout=8,
-            )
-            if result.returncode == 0:
-                return True
-        except Exception as exc:
-            print(f"[open_app] macOS open failed for {candidate}: {exc}")
-
-    binary = shutil.which(app_name) or shutil.which(app_name.lower())
-    return _spawn([binary]) if binary else False
-
-
 def _launch_linux(app_name: str) -> bool:
     # App names are not shell commands; pass one exact executable or desktop ID.
     binary = shutil.which(app_name)
@@ -189,7 +169,6 @@ def _launch_linux(app_name: str) -> bool:
 
 _OS_LAUNCHERS = {
     "Windows": _launch_windows,
-    "Darwin": _launch_macos,
     "Linux": _launch_linux,
 }
 

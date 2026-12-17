@@ -17,7 +17,7 @@ the provider. No cloud provider is silently selected when there is no key.
 
     provider = "local" (free forever, private, offline — runs on your computer)
         chat  → Ollama (default qwen3:8b; change via "local_model")
-        TTS   → the operating system's built-in voice
+        TTS   → Windows' built-in SAPI voice
         STT   → local faster-whisper if installed, else your free Groq key
         image → not available offline (needs the paid OpenAI provider)
 
@@ -26,7 +26,7 @@ the provider. No cloud provider is silently selected when there is no key.
                 llama-server + a small open-weight GGUF (Qwen2.5, Apache-2.0),
                 downloaded ONCE (~2 GB) into ~/.adhithiya/brain/ and then
                 runs forever offline. Zero keys, zero accounts, zero cost.
-        TTS   → the operating system's built-in voice
+        TTS   → Windows' built-in SAPI voice
         STT   → local faster-whisper if installed, else your free Groq key
         image → not available offline (needs the paid OpenAI provider)
 
@@ -45,7 +45,6 @@ Config (config/api_keys.json):
     gateway_chat_fallbacks — optional comma-separated fallback model IDs
     chat_model       — optional override (per-provider default otherwise)
     stt_model        — optional override
-    say_voice        — macOS `say` voice used as the Groq speech fallback (e.g. "Samantha")
     groq_tts_voice   — Groq Orpheus voice (e.g. "troy", "autumn", "hannah"); default "troy"
     tts_voice        — OpenAI speaking voice (provider=openai), default "alloy"
     image_model      — OpenAI image model (default "gpt-image-1")
@@ -53,7 +52,7 @@ Config (config/api_keys.json):
     local_keep_alive — how long Ollama keeps the model in RAM after pre-warm
                        (default "30m"; e.g. "2h") — beats the 5-minute eviction
     local_no_think   — true → append Qwen3's /no_think switch: no internal
-                       monologue, several× faster replies on CPU-only Macs
+                       monologue, several× faster replies on CPU-only systems
 
     Built-in brain (provider="builtin") — see core/builtin_brain.py for the
     full installer/lifecycle; config keys:
@@ -63,11 +62,11 @@ Config (config/api_keys.json):
         builtin_port         — localhost port (default 18771)
         builtin_ctx_size     — context tokens (default 8192)
         builtin_gpu_layers   — GPU offload layers (Apple Silicon: 99; default 0)
-        builtin_hybrid       — auto-power routing: when a groq_api_key is
-                               saved, heavy turns go to Groq's free cloud brain
-                               and the local brain answers the rest (default:
-                               auto — long/complex prompts only). Set false for
-                               strictly-local/private, true for always-cloud.
+        builtin_hybrid       — hybrid routing policy: "auto" uses Groq for
+                                   long/complex prompts; "true" uses the selected
+                                   cloud brain first with local fallback; "false"
+                                   keeps all turns local.
+            builtin_hybrid_provider — gateway; FreeLLMAPI is the hybrid cloud brain.
 """
 
 from __future__ import annotations
@@ -77,7 +76,9 @@ import json
 import platform
 import re
 
-from memory.config_manager import load_api_keys
+from memory.config_manager import (
+    FREELLMAPI_BASE_URL, FREELLMAPI_MODEL, load_api_keys,
+)
 
 # Imported once here, on the main thread, so later calls from mic/worker/dashboard
 # threads never race on the package's submodule import locks (which previously
@@ -626,14 +627,14 @@ def _builtin_chat(messages: list[dict], tools: list[dict] | None = None,
     """
     from core import builtin_brain
 
-    # Auto-power: heavy turns go to the free cloud brain when a Groq key is
-    # saved; the local brain stays the fallback (and handles everything when
-    # the machine is offline or the user sets "builtin_hybrid": false).
+    # Cloud-first uses the selected online brain; local stays the fallback.
     if _hybrid_cloud_requested(messages):
         try:
-            out = _groq_turn(messages, tools, max_tokens, temp)
-            print("[LLM] Cloud brain answered (auto-power hybrid).")
-            return out
+            out = _hybrid_cloud_turn(messages, tools, max_tokens, temp)
+            if out.get("text") or out.get("tool_calls"):
+                print("[LLM] Cloud brain answered (hybrid mode).")
+                return out
+            print("[LLM] Cloud brain returned an empty answer — falling back locally.")
         except Exception as e:  # noqa: BLE001
             print(f"[LLM] Cloud brain unavailable ({e}) — falling back to "
                   "the local built-in brain.")
@@ -742,54 +743,83 @@ _CLOUD_MIN_LEN  = 60     # keywords only count on substantial prompts
 _CLOUD_AUTO_LEN = 140    # anything longer than this → cloud (hybrid auto)
 
 
+def _hybrid_cloud_provider() -> str | None:
+    """Use only the FreeLLMAPI gateway for cloud-first hybrid turns."""
+    data = _cfg()
+    selected = str(data.get("builtin_hybrid_provider") or "").strip().lower()
+    if selected and selected != "gateway":
+        return None
+    base_url = str(
+        data.get("gateway_base_url") or data.get("gateway_url") or ""
+    ).strip().rstrip("/")
+    key = str(data.get("gateway_api_key") or data.get("api_key") or "").strip()
+    if base_url != FREELLMAPI_BASE_URL.rstrip("/") or not key:
+        return None
+    return "gateway"
+
+
 def _hybrid_cloud_requested(messages: list[dict]) -> bool:
     """Should the builtin provider hand this turn to the cloud brain?
 
-    Requires provider == 'builtin' AND a saved groq_api_key. The
-    "builtin_hybrid" config flag sets the policy:
+    Requires provider == 'builtin' AND a FreeLLMAPI key and endpoint. The
+    FreeLLMAPI is the only hybrid cloud backend. The "builtin_hybrid" config
+    flag sets the policy:
       false/off   → never (fully local & private)
       true/on     → always (cloud first, local fallback)
       unset (auto) → only long turns, or substantial turns with a heavy
-                     keyword (summarize/explain/compare/write…)
+                     keyword (summarize/explain/compare/write…). Auto mode
+                     uses FreeLLMAPI only for long/complex prompts.
     """
     if provider() != "builtin":
         return False
-    key = str(_cfg().get("groq_api_key") or "").strip()
-    if not key:
+    cloud_provider = _hybrid_cloud_provider()
+    if cloud_provider is None:
         return False
     flag = str(_cfg().get("builtin_hybrid") or "").strip().lower()
     if flag in ("false", "0", "no", "off"):
         return False
+    if flag in ("true", "1", "yes", "on"):
+        return True
     text = ""
     for m in reversed(messages or []):
         c = m.get("content")
         if isinstance(c, str) and c.strip():
             text = c.strip()
             break
-    if flag in ("true", "1", "yes", "on"):
-        return True
     if len(text) >= _CLOUD_AUTO_LEN:
         return True
     low = text.lower()
     return len(text) >= _CLOUD_MIN_LEN and any(k in low for k in _CLOUD_KEYWORDS)
 
 
-def _groq_turn(messages: list[dict], tools: list[dict] | None = None,
-               max_tokens: int | None = None,
-               temp: float | None = None) -> dict:
-    """One chat turn against Groq's free models — the hybrid partner of the
-    builtin brain. Same shape as chat(). Raises on failure (the caller then
-    falls back to the local brain)."""
-    key = str(_cfg().get("groq_api_key") or "").strip()
+def _hybrid_cloud_turn(messages: list[dict], tools: list[dict] | None = None,
+                       max_tokens: int | None = None,
+                       temp: float | None = None) -> dict:
+    """Try FreeLLMAPI for a built-in hybrid turn."""
+    selected = _hybrid_cloud_provider()
+    if selected is None:
+        raise RuntimeError("Hybrid mode needs a FreeLLMAPI key and endpoint.")
+
+    data = _cfg()
+    key = str(data.get("gateway_api_key") or data.get("api_key") or "").strip()
     if not key:
-        raise RuntimeError("Hybrid mode has no Groq key saved.")
+        raise RuntimeError("Hybrid mode has no FreeLLMAPI key saved.")
     cls = _OpenAI
     if cls is None:
         from openai import OpenAI as cls
-    client = cls(api_key=key, base_url=GROQ_BASE_URL,
-                 max_retries=1, timeout=90.0)
+    client_kwargs = {
+        "api_key": key,
+        "base_url": FREELLMAPI_BASE_URL,
+        "max_retries": 1,
+        "timeout": 90.0,
+    }
+    client = cls(**client_kwargs)
+    model_id = str(data.get("gateway_model") or "").strip() or FREELLMAPI_MODEL
+    if len(model_id) > 128:
+        raise RuntimeError("The configured FreeLLMAPI model ID is too long.")
+    model_ids = [model_id]
     last_err: Exception | None = None
-    for model_id in _groq_models():
+    for model_id in model_ids:
         for use_tools in ([True, False] if tools else [True]):
             kwargs: dict = {
                 "model": model_id,
@@ -806,22 +836,13 @@ def _groq_turn(messages: list[dict], tools: list[dict] | None = None,
             except Exception as e:  # noqa: BLE001
                 last_err = e
                 if _model_unavailable(e):
-                    print(f"[LLM] Cloud model {model_id!r} unavailable — next…")
+                    print(f"[LLM] Hybrid cloud model {model_id!r} unavailable — next…")
                     break
                 if use_tools and _tools_unsupported(e):
                     continue
                 raise
             return _completion_to_result(resp)
-    raise RuntimeError(last_err or RuntimeError("no cloud model available"))
-
-
-def _groq_models() -> list[str]:
-    """Ordered Groq chat candidates: preferred default first, then fallbacks."""
-    out = [GROQ_CHAT_MODEL]
-    for m in GROQ_CHAT_FALLBACKS:
-        if m not in out:
-            out.append(m)
-    return out
+    raise RuntimeError(last_err or RuntimeError("no hybrid cloud model available"))
 
 
 def chat(messages: list[dict], tools: list[dict] | None = None,
@@ -1048,8 +1069,7 @@ def _transcribe_local(wav_bytes: bytes) -> str:
     raise RuntimeError(
         "No speech-to-text available. Add your free Groq key to "
         "config/api_keys.json as groq_api_key, or install faster-whisper "
-        "in the app's Python environment. On macOS 12, use Python 3.12 "
-        "because newer onnxruntime builds may not support that OS."
+        "in the app's Python environment."
     )
 
 
@@ -1094,25 +1114,36 @@ def tts_wav(text: str) -> bytes:
                 else:
                     print(f"[TTS] Orpheus failed ({e}); falling back to the system voice.")
         return _say_tts(text)
-    client = _client()
     try:
-        resp = client.audio.speech.create(
-            model=tts_model(),
-            voice=tts_voice(),
-            input=text,
-            response_format="wav",
-        )
+        client = _client()
+        try:
+            resp = client.audio.speech.create(
+                model=tts_model(),
+                voice=tts_voice(),
+                input=text,
+                response_format="wav",
+            )
+        except Exception:
+            resp = client.audio.speech.create(
+                model=TTS_FALLBACK,
+                voice=tts_voice(),
+                input=text,
+                response_format="wav",
+            )
+        data = getattr(resp, "content", None)
+        if data is None:
+            data = resp.read()
+        return bytes(data)
     except Exception:
-        resp = client.audio.speech.create(
-            model=TTS_FALLBACK,
-            voice=tts_voice(),
-            input=text,
-            response_format="wav",
-        )
-    data = getattr(resp, "content", None)
-    if data is None:
-        data = resp.read()
-    return bytes(data)
+        if platform.system() != "Windows":
+            raise
+        print("[TTS] Cloud speech unavailable; falling back to the system voice.")
+        try:
+            return _say_tts(text)
+        except Exception as system_error:
+            raise RuntimeError(
+                "Cloud speech and the native system voice both failed."
+            ) from system_error
 
 
 def _chunk_text(text: str, limit: int = 200) -> list[str]:
@@ -1215,12 +1246,10 @@ def _groq_vision(prompt: str, image_bytes: bytes, mime: str = "image/png") -> st
 
 
 def _say_tts(text: str) -> bytes:
-    """Use the native system speech engine and return its output as WAV bytes."""
+    """Use Windows SAPI and return its output as WAV bytes."""
     if platform.system() == "Windows":
         return _windows_sapi_tts(text)
-    if platform.system() == "Darwin":
-        return _mac_say_tts(text)
-    raise RuntimeError("Native offline speech is supported on Windows and macOS.")
+    raise RuntimeError("Native offline speech is supported on Windows.")
 
 
 def _windows_sapi_tts(text: str) -> bytes:
@@ -1266,46 +1295,6 @@ def _windows_sapi_tts(text: str) -> bytes:
         if not wav_path.is_file() or wav_path.stat().st_size <= 44:
             raise RuntimeError("Windows system speech did not produce a WAV file.")
         return wav_path.read_bytes()
-
-
-def _mac_say_tts(text: str) -> bytes:
-    """macOS built-in `say` voice → WAV bytes (free, offline)."""
-    import os
-    import subprocess
-    import tempfile
-
-    voice = model("say_voice")
-    with tempfile.TemporaryDirectory() as d:
-        wav = os.path.join(d, "out.wav")
-        aiff = os.path.join(d, "out.aiff")
-
-        # Preferred: straight to WAV (macOS honours --file-format/--data-format).
-        cmd = ["say", "-o", wav, "--file-format=WAVE", "--data-format=LEI16@24000"]
-        if voice:
-            cmd = ["say", "-v", voice, "-o", wav, "--file-format=WAVE", "--data-format=LEI16@24000"]
-        cmd.append(text)
-        try:
-            subprocess.run(cmd, check=True, capture_output=True, timeout=60)
-            if os.path.getsize(wav) > 44:
-                with open(wav, "rb") as f:
-                    return f.read()
-        except Exception:
-            pass
-
-        # Fallback: write AIFF, then convert with afconvert.
-        try:
-            subprocess.run(["say", "-o", aiff, text], check=True, capture_output=True, timeout=60)
-            subprocess.run(
-                ["afconvert", "-f", "WAVE", "-d", "LEI16@24000", aiff, wav],
-                check=True, capture_output=True, timeout=60,
-            )
-            if os.path.getsize(wav) > 44:
-                with open(wav, "rb") as f:
-                    return f.read()
-        except Exception:
-            pass
-
-    raise RuntimeError("macOS 'say' text-to-speech failed.")
 
 
 # ── image generation ──────────────────────────────────────────────────────────

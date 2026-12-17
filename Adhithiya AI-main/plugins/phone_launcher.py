@@ -1,17 +1,14 @@
-"""Launch allowlisted apps or system actions on an Infinix Android phone."""
-
-import subprocess
+"""Launch allowlisted apps or system actions on an Infinix Android phone from Windows."""
 
 from . import _windows as windows
-from ._macos import supported
 
 PLUGIN = {
-    "platforms": ["Darwin", "Windows"],
+    "platforms": ["Windows"],
     "name": "phone_launcher",
     "description": (
-        "Launch an allowlisted app or system action on the connected Infinix phone. "
-        "macOS uses Soduto; Windows uses Android Debug Bridge (ADB) with USB or "
-        "wireless debugging enabled. Provide device_serial if multiple phones are connected."
+        "Launch an allowlisted app or system action on the connected Infinix phone "
+        "using Android Debug Bridge (ADB). USB or wireless debugging must be enabled. "
+        "Provide device_serial if multiple phones are connected."
     ),
     "parameters": {
         "type": "OBJECT",
@@ -70,7 +67,7 @@ def _launch_android(target: str, device_serial: str) -> str:
 
 
 def run(target, device_serial=""):
-    """Run one preset Soduto menu item or its Windows ADB equivalent."""
+    """Run one preset Android action through Windows ADB."""
     if isinstance(target, dict):
         params = target
         target = params.get("target", "")
@@ -86,33 +83,4 @@ def run(target, device_serial=""):
             return _launch_android(target, str(device_serial or "").strip())
         except windows.WindowsPluginError as exc:
             return f"Failed to run phone command: {exc}"
-    if not supported():
-        return "phone_launcher is supported on macOS and Windows only."
-
-    try:
-        down_presses = COMMAND_INDEX[target]
-        down_keys = "\n".join(["key code 125\ndelay 0.05" for _ in range(down_presses)])
-        applescript = f"""
-        tell application "System Events"
-            tell process "Soduto"
-                perform action "AXPress" of menu bar item 1 of menu bar 1
-                delay 0.2
-                key code 125
-                delay 0.1
-                key code 124
-                delay 0.1
-                repeat 5 times
-                    key code 125
-                    delay 0.05
-                end repeat
-                key code 124
-                delay 0.1
-                {down_keys}
-                key code 36
-            end tell
-        end tell
-        """
-        subprocess.run(["osascript", "-e", applescript], check=True, timeout=20)
-        return f"Successfully executed '{target}' on Infinix HOT 50 5G."
-    except Exception as exc:
-        return f"Failed to run phone command: {exc}"
+    return "Android app launching through ADB is available on Windows only."

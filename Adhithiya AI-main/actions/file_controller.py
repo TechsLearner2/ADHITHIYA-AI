@@ -11,7 +11,7 @@ try:
 except ImportError:
     _SEND2TRASH = False
 
-_OS = platform.system()  # "Windows" | "Darwin" | "Linux"
+_OS = platform.system()  # "Windows" | "Linux"
 
 _SAFE_ROOTS: list[Path] = [
     Path.home(),
@@ -500,8 +500,8 @@ def open_item(path: str, name: str = "") -> str:
             if not callable(opener):
                 return "Could not open the item: the Windows shell opener is unavailable."
             opener(str(target))
-        elif _OS in {"Darwin", "Linux"}:
-            command = "open" if _OS == "Darwin" else "xdg-open"
+        elif _OS == "Linux":
+            command = "xdg-open"
             result = subprocess.run(
                 [command, str(target)], capture_output=True, timeout=10
             )

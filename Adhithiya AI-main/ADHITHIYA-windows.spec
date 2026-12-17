@@ -2,7 +2,7 @@
 # Build on Windows with: build_windows.bat
 
 from pathlib import Path
-from PyInstaller.utils.hooks import collect_all, collect_submodules
+from PyInstaller.utils.hooks import collect_all
 
 ROOT = Path.cwd()
 
@@ -34,6 +34,7 @@ hiddenimports = [
     "comtypes.client",
     "pycaw.pycaw",
     "win10toast",
+    "pkg_resources",
     "pywinauto",
     # Faster-whisper is installed by build_windows.bat for offline hearing.
     "faster_whisper",
@@ -70,13 +71,6 @@ for package in (
     except Exception as exc:  # noqa: BLE001 — optional modules vary by Python build
         print(f"[spec] collect_all({package!r}) skipped: {exc}")
 
-# openai uses lazy imports; collect its submodules so the client loads in a
-# frozen executable as well as it does from source.
-try:
-    hiddenimports += collect_submodules("openai")
-except Exception as exc:  # noqa: BLE001
-    print(f"[spec] collect_submodules('openai') skipped: {exc}")
-
 analysis = Analysis(
     [str(ROOT / "main.py")],
     pathex=[str(ROOT)],
@@ -86,7 +80,7 @@ analysis = Analysis(
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=["tkinter", "unittest", "pydoc", "setuptools", "pip", "pytest"],
+    excludes=["tkinter", "unittest", "pydoc", "pip", "pytest"],
     noarchive=False,
 )
 

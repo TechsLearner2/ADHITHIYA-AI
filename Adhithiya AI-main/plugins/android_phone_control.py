@@ -1,19 +1,17 @@
-"""Phone integration: Soduto on macOS and bounded ADB actions on Windows."""
+"""Bounded ADB actions for Android phones on Windows."""
 
 import re
 import shutil
-import subprocess
 from pathlib import Path
 
 from . import _windows as windows
-from ._macos import confirmed, supported
 
 PLUGIN = {
-    "platforms": ["Darwin", "Windows"],
-    "name": "soduto_control",
+    "platforms": ["Windows"],
+    "name": "android_phone_control",
     "description": (
-        "Control an Android phone through Soduto on macOS or ADB on Windows. "
-        "Windows supports listing shared storage, confirmed file transfer, opening "
+        "Control an Android phone through ADB on Windows. Supports listing shared "
+        "storage, confirmed file transfer, opening "
         "the SMS composer, and scrcpy device control; ADB cannot perform Soduto's "
         "ring-phone action. ADB and USB/wireless debugging must be configured."
     ),
@@ -49,26 +47,6 @@ ACTION_DOWN_PRESSES = {
     "ring_phone": 3,
     "control_device": 4
 }
-
-
-def _navigate_soduto(down_count):
-    down_keys = "\n".join(["key code 125\ndelay 0.1" for _ in range(down_count)])
-    script = f"""
-    tell application "System Events"
-        tell process "Soduto"
-            perform action "AXPress" of menu bar item 1 of menu bar 1
-            delay 0.3
-            key code 125
-            delay 0.2
-            key code 124
-            delay 0.2
-            {down_keys}
-            delay 0.1
-            key code 36
-        end tell
-    end tell
-    """
-    subprocess.run(["osascript", "-e", script], check=True, timeout=20)
 
 
 def _windows_action(action: str, file_path: str, device_serial: str, is_confirmed: bool) -> str:
@@ -121,7 +99,7 @@ def _windows_action(action: str, file_path: str, device_serial: str, is_confirme
 
     if action == "ring_phone":
         return (
-            "The Windows ADB backend cannot trigger Soduto's ring-phone feature. "
+            "The Windows ADB backend cannot trigger a remote ring-phone feature. "
             "Use a phone-finding service such as Google's Find My Device to ring it."
         )
 
@@ -142,21 +120,14 @@ def run(action, file_path="", device_serial="", confirmed=False):
     if action not in ACTION_DOWN_PRESSES:
         return f"Invalid action '{action}'. Supported actions: {list(ACTION_DOWN_PRESSES)}"
 
-    if windows.is_windows():
-        try:
-            return _windows_action(
-                action,
-                str(file_path or ""),
-                str(device_serial or ""),
-                confirmed is True,
-            )
-        except windows.WindowsPluginError as exc:
-            return f"Soduto/ADB phone integration failed: {exc}"
-    if not supported():
-        return "soduto_control is supported on macOS and Windows only."
-
+    if not windows.is_windows():
+        return "Android phone control through ADB is available on Windows only."
     try:
-        _navigate_soduto(ACTION_DOWN_PRESSES[action])
-        return f"Successfully executed '{action}' on Infinix HOT 50 5G."
-    except Exception as exc:
-        return f"Soduto automation error: {exc}"
+        return _windows_action(
+            action,
+            str(file_path or ""),
+            str(device_serial or ""),
+            confirmed is True,
+        )
+    except windows.WindowsPluginError as exc:
+        return f"ADB phone integration failed: {exc}"

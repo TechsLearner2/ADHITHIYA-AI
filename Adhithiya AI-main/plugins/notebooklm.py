@@ -2,11 +2,11 @@
 
 from actions.browser_control import browser_control
 
-from ._macos import confirmed, finish
+from ._common import confirmed, finish
 
 
 PLUGIN = {
-    "name": "mac_notebooklm",
+    "name": "notebooklm",
     "description": (
         "Open and control Google NotebookLM in the user's browser session. "
         "Use action open, ask, read, click, type, scroll, or press. "

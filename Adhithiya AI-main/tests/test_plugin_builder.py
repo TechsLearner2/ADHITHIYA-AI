@@ -9,8 +9,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from core.plugin_loader import PluginRegistry
 from core import plugin_builder as pb
 
+# The builder targets the DETECTED OS, so samples must match whichever host
+# runs the suite (Linux CI, Windows CI, or a dev box).
+import platform as _pf
+HOST_OS = _pf.system() if _pf.system() in {"Windows", "Darwin"} else "Linux"
+OTHER_OS = "Darwin" if HOST_OS != "Darwin" else "Windows"
+
 SAMPLE_CODE = '''PLUGIN = {
-    "platforms": ["Linux"],
+    "platforms": ["__HOST__"],
     "name": "hello_tool",
     "description": "Greets the user by name.",
     "parameters": {
@@ -23,7 +29,7 @@ SAMPLE_CODE = '''PLUGIN = {
 def run(parameters, player=None, session_memory=None):
     name = (parameters or {}).get("name") or "sir"
     return f"Hello, {name}!"
-'''
+'''.replace("__HOST__", HOST_OS)
 
 
 @pytest.fixture
@@ -57,17 +63,19 @@ def test_scan_safe():
 
 
 def test_generated_plugin_must_target_the_detected_os():
-    assert pb._validate_draft(SAMPLE_CODE, "Linux").valid
+    assert pb._validate_draft(SAMPLE_CODE, HOST_OS).valid
 
-    no_platform = SAMPLE_CODE.replace('    "platforms": ["Linux"],\n', "")
-    record = pb._validate_draft(no_platform, "Linux")
+    no_platform = SAMPLE_CODE.replace(
+        '    "platforms": ["' + HOST_OS + '"],\n', "")
+    record = pb._validate_draft(no_platform, HOST_OS)
     assert not record.valid
-    assert "must declare platforms=['Linux']" in record.error
+    assert "must declare platforms=['" + HOST_OS + "']" in record.error
 
-    wrong_platform = SAMPLE_CODE.replace('["Linux"]', '["Darwin"]')
-    record = pb._validate_draft(wrong_platform, "Linux")
+    wrong_platform = SAMPLE_CODE.replace(
+        '["' + HOST_OS + '"]', '["' + OTHER_OS + '"]')
+    record = pb._validate_draft(wrong_platform, HOST_OS)
     assert not record.valid
-    assert "Unsupported on Linux" in record.error
+    assert "Unsupported on " + HOST_OS in record.error
 
 
 def test_scan_rejects_dangerous():
@@ -200,7 +208,8 @@ def test_invalid_draft_gets_one_repair_attempt(registry, isolated, monkeypatch):
 def test_builder_targets_the_detected_windows_host(registry, isolated, monkeypatch):
     monkeypatch.setattr(pb.platform, "system", lambda: "Windows")
     seen = {}
-    windows_code = SAMPLE_CODE.replace('["Linux"]', '["Windows"]')
+    windows_code = SAMPLE_CODE.replace(
+        '["' + HOST_OS + '"]', '["Windows"]')
 
     def generate(goal, hint, key, target_os=None, **kwargs):
         seen["target_os"] = target_os
@@ -217,7 +226,8 @@ def test_builder_targets_the_detected_windows_host(registry, isolated, monkeypat
 def test_builder_repairs_a_draft_for_the_wrong_operating_system(
     registry, isolated, monkeypatch,
 ):
-    wrong_os_code = SAMPLE_CODE.replace('["Linux"]', '["Darwin"]')
+    wrong_os_code = SAMPLE_CODE.replace(
+        '["' + HOST_OS + '"]', '["' + OTHER_OS + '"]')
     drafts = iter([wrong_os_code, SAMPLE_CODE])
     repairs = []
 
@@ -228,9 +238,9 @@ def test_builder_repairs_a_draft_for_the_wrong_operating_system(
     monkeypatch.setattr(pb, "_generate", generate)
     preview = pb.run({"action": "build", "goal": "greet by name"}, registry)
 
-    assert "Target OS: Linux" in preview
+    assert "Target OS: " + HOST_OS in preview
     assert len(repairs) == 2
-    assert "Unsupported on Linux" in repairs[1]
+    assert "Unsupported on " + HOST_OS in repairs[1]
     assert "drafted" in preview
 
 
@@ -241,7 +251,7 @@ def test_search_plugin_uses_live_search_helper_when_dispatched(
 
     plugin_code = '''from actions.web_search import search_results
 PLUGIN = {
-    "platforms": ["Linux"],
+    "platforms": ["__HOST__"],
     "name": "lookup_tool",
     "description": "Looks up a topic using live web search.",
     "parameters": {
@@ -259,7 +269,7 @@ def run(parameters, player=None, session_memory=None):
         return "No live search results were returned."
     first = results[0]
     return f"{first['title']} — {first['url']}"
-'''
+'''.replace("__HOST__", HOST_OS)
     monkeypatch.setattr(
         web_search,
         "search_results",

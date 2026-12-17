@@ -22,8 +22,6 @@ def _base_dir() -> Path:
 
 def _get_os() -> str:
     _sys = platform.system()
-    if _sys == "Darwin":
-        return "mac"
     if _sys == "Linux":
         return "linux"
     return "windows"

@@ -14,8 +14,8 @@ Two plugin homes are scanned:
   approved. User plugins load under the ``adhithiya_plugins`` module prefix so
   they never shadow bundled plugins or each other's relative imports.
 
-Plugins may declare ``platforms`` in their PLUGIN metadata (Windows, Darwin,
-Linux). Incompatible plugins remain visible in the manager with a reason, but
+Plugins may declare ``platforms`` in their PLUGIN metadata (Windows, Linux).
+Incompatible plugins remain visible in the manager with a reason, but
 are not offered to the model.
 """
 from __future__ import annotations
@@ -114,6 +114,20 @@ class PluginRegistry:
     def list_for_ui(self) -> list[dict]:
         out = []
         for rec in self._all_records:
+            enabled = get_plugin_enabled(rec.name) if rec.valid else False
+            diagnostic = diagnose_missing_software(
+                rec.name, rec.description if rec.valid else rec.error
+            )
+            if diagnostic:
+                status = "missing_dependency"
+            elif rec.error.startswith("Unsupported on "):
+                status = "unsupported"
+            elif not rec.valid:
+                status = "invalid"
+            elif not enabled:
+                status = "disabled"
+            else:
+                status = "ready"
             out.append({
                 "name": rec.name,
                 "description": rec.description,
@@ -121,7 +135,9 @@ class PluginRegistry:
                 "valid": rec.valid,
                 "error": rec.error,
                 "platforms": list(rec.platforms),
-                "enabled": get_plugin_enabled(rec.name) if rec.valid else False,
+                "enabled": enabled,
+                "status": status,
+                "diagnostic": diagnostic or rec.error,
             })
         return out
 
@@ -213,7 +229,7 @@ def _call_run(run_fn, parameters, player, session_memory):
     return run_fn(*call_args, **kwargs)
 
 
-def _validate(module, filename: str) -> PluginRecord:
+def _validate(module, filename: str, target_os: str | None = None) -> PluginRecord:
     """Returns a PluginRecord; .valid=False + .error set on any problem. Never raises."""
     plugin_meta = getattr(module, "PLUGIN", None)
     if not isinstance(plugin_meta, dict):
@@ -235,20 +251,21 @@ def _validate(module, filename: str) -> PluginRecord:
     if raw_platforms is None:
         platforms: tuple[str, ...] = ()
     elif (isinstance(raw_platforms, (list, tuple)) and raw_platforms
-          and all(isinstance(item, str) and item in {"Windows", "Darwin", "Linux"}
+          and all(isinstance(item, str) and item in {"Windows", "Linux", "Darwin"}
                   for item in raw_platforms)):
         platforms = tuple(dict.fromkeys(raw_platforms))
     else:
         return PluginRecord(name=name, file=filename,
-                             error="PLUGIN['platforms'] must list supported OS names: Windows, Darwin, Linux.")
+                             error="PLUGIN['platforms'] must list supported OS names: Windows, Linux, Darwin.")
 
-    if platforms and platform.system() not in platforms:
+    detected_os = target_os or platform.system()
+    if platforms and detected_os not in platforms:
         supported = ", ".join(platforms)
         return PluginRecord(
             name=name,
             description=description.strip(),
             file=filename,
-            error=f"Unsupported on {platform.system()}; this plugin supports: {supported}.",
+            error=f"Unsupported on {detected_os}; this plugin supports: {supported}.",
             platforms=platforms,
         )
 
@@ -267,7 +284,8 @@ def _validate(module, filename: str) -> PluginRecord:
                          platforms=platforms)
 
 
-def load_plugin_file(path: Path, module_prefix: str = USER_PLUGINS_PREFIX) -> PluginRecord:
+def load_plugin_file(path: Path, module_prefix: str = USER_PLUGINS_PREFIX,
+                     target_os: str | None = None) -> PluginRecord:
     """Import and validate a single plugin file. Never raises — returns a record."""
     try:
         module_name = f"{module_prefix}.{path.stem}"
@@ -284,7 +302,7 @@ def load_plugin_file(path: Path, module_prefix: str = USER_PLUGINS_PREFIX) -> Pl
             traceback.print_exc()
             return PluginRecord(name=path.stem, file=path.name,
                                 error=f"Failed to load: {e}")
-        return _validate(module, path.name)
+        return _validate(module, path.name, target_os)
     except Exception as e:
         return PluginRecord(name=path.stem, file=path.name, error=f"Failed to load: {e}")
 

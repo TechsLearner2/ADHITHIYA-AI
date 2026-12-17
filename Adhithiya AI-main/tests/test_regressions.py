@@ -191,8 +191,9 @@ def test_api_key_file_is_private_and_atomic(monkeypatch, tmp_path):
 
     assert cfg.exists()
     assert cfg.read_text(encoding="utf-8").count("gsk_TESTKEY") == 1
-    # 0600 — group/other must not read the key file.
-    assert (cfg.stat().st_mode & 0o777) == 0o600
+    # POSIX exposes 0600 exactly; Windows does not implement POSIX mode bits.
+    if os.name != "nt":
+        assert (cfg.stat().st_mode & 0o777) == 0o600
     # atomic save leaves no temp file behind
     leftovers = [p.name for p in tmp_path.iterdir() if p.name.endswith(".tmp")]
     assert leftovers == []
@@ -473,6 +474,31 @@ def test_monitor_temp_alert_also_paused_while_busy(monkeypatch):
 
 
 # ── speech: a new message must never truncate the one still playing ─────────
+
+def test_voice_activity_detector_rejects_steady_noise_and_accepts_speech():
+    import main
+
+    detector = main._VoiceActivityDetector()
+    assert not any(detector.is_speech(300.0) for _ in range(100))
+    assert not detector.is_speech(700.0)
+    assert detector.is_speech(700.0)
+
+
+def test_voice_activity_detector_uses_saved_calibration():
+    import main
+
+    detector = main._VoiceActivityDetector(calibrated_threshold=600)
+    assert not detector.is_speech(500.0)
+    assert not detector.is_speech(700.0)
+    assert detector.is_speech(700.0)
+
+
+def test_muted_microphone_discards_audio_before_transcription():
+    import main
+
+    fake = SimpleNamespace(ui=SimpleNamespace(muted=True))
+    main.AdhithiyaAssistant._finalize_speech(fake, b"recorded audio")
+
 
 def test_new_speech_waits_for_inflight_playback():
     """Two speak() calls colliding (error apology + system alert) used to

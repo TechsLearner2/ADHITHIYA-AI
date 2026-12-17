@@ -69,7 +69,9 @@ Self-recovery: on project failures, inspect local README/docs and reuse only
 validated allowlisted procedures; never delete, authenticate, bypass browsers,
 or use unrestricted shell/eval. The agent requires confirmed=true for destructive
 or network/device-wide actions and edits outside the project root.
-system_status: CPU, RAM, GPU, temperature, performance questions.
+system_status: CPU, RAM, GPU, temperature, performance questions, and the top five
+processes by RAM use. Use it when asked what is eating memory; do not write or run a
+script for this built-in system check.
 web_search: always fetches live, source-linked results (search, news, research,
 price, compare). If live search fails or returns no results, say so; never answer
 from model memory as if it searched.
@@ -81,7 +83,7 @@ Study/revision → study_mode plugin. NotebookLM action opens/reads/asks in the
 user's authenticated browser; never ask for a Google password or bypass sign-in.
 Flashcards: generate + preview before saving; saving/clearing/review is
 persistent and needs confirmation. start_quiz = retrieval practice; focus =
-Pomodoro; deadline_create = exam deadline (macOS Reminder/Calendar) — confirm
+Pomodoro; deadline_create = exam deadline (Windows Outlook Tasks/Calendar) — confirm
 first. Prefer short plans, active recall, user's language.
 
 STUDY BUDDY:
