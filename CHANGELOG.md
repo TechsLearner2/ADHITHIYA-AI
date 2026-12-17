@@ -69,6 +69,32 @@ This repository has no tagged or published releases yet. Keep changes under
   same failed approach.
 - New tests: `tests/test_learned_fix.py` (4).
 
+#### Self-learning v2 (research-backed upgrade)
+
+Grounded in Reflexion (NeurIPS 2023), PALADIN, AgentDebug, Voyager, and 2025–26
+memory-consolidation research:
+
+- **Outcome grading loop** — every execution's *real* result now grades the
+  fix that was attached on the previous failure (`note_execution_outcome`,
+  environment signal, never model self-report). Each issue tracks
+  `applied / confirmed / missed` plus a bounded episodic `log`
+  ("2026-12-08 ok/miss") that gets cited in later attachments.
+- **Proven vs retired** — 2 confirmations → `PROVEN Nx` (ranked first in
+  prompts and retrieval); 3 misses with 0 confirmations → **retired** and
+  never applied again (anti self-reinforcing-error gate).
+- **Confidence-ranked retrieval** — scoring = term relevance + Bayesian
+  confidence + proven bonus + recency decay − miss penalty (replaces
+  first-term-match-wins).
+- **Structured reflection in retries** — attachments now demand a one-line
+  diagnosis ("WHY the previous attempt failed") before the retry, and carry
+  a warning when the same fix already failed (with the episodic log line)
+  or a `PROVEN` marker when it has worked before.
+- **Consolidation** — near-duplicate guidance merges into the existing
+  issue with a `support` count instead of appending copies (support-conserving
+  dedup); `format_learned_for_prompt` tags every entry
+  `[PROVEN Nx | previously failed — verify | unverified]` and sorts proven first.
+- Tests: +8 (`test_learned_fix.py` now 12) — 235 passed, 3 skipped.
+
 ### Safety and security
 
 - `desktop_control` `action=task` (executes model-generated code) now requires

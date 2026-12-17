@@ -70,6 +70,7 @@ from memory.adaptive_learning import (
 )
 from memory.self_learning import (
     learn_from_failure, format_learned_for_prompt, attach_learned_fix,
+    note_execution_outcome,
 )
 
 from actions.file_processor import file_processor
@@ -1402,9 +1403,15 @@ class AdhithiyaAssistant:
             if not ok and is_learnable_failure(result):
                 self._maybe_learn(name, args, result)
 
-        # Auto-apply loop: if a verified fix for this failure is already on
-        # file, hand it to the model with the error so the retry — same turn,
-        # through the same confirmation gates — uses the learned approach.
+        # Grading loop: this execution's REAL outcome scores the fix that was
+        # attached on the previous failure (environment signal, not self-
+        # report; None = no actual attempt, pending fix stays). Then attach
+        # any on-file fix for this failure so the retry — same turn, through
+        # the same confirmation gates — uses the learned approach.
+        if "confirmation required" in str(result).lower():
+            note_execution_outcome(name, None)
+        else:
+            note_execution_outcome(name, not is_tool_failure(result))
         result = attach_learned_fix(name, result)
 
         if not self.ui.muted:
