@@ -162,11 +162,15 @@ def set_wallpaper(image_path: str) -> str:
             if path.suffix.lower() in {".webp", ".png"}:
                 try:
                     from PIL import Image
-                    bmp_path = Path(tempfile.mktemp(suffix=".bmp"))
+                    # mkstemp, not mktemp — the old call raced a predictable
+                    # temp name (TOCTOU) on the way to setting the wallpaper
+                    fd, bmp_name = tempfile.mkstemp(suffix=".bmp")
+                    os.close(fd)
+                    bmp_path = Path(bmp_name)
                     Image.open(path).convert("RGB").save(bmp_path, "BMP")
                     path = bmp_path
                 except ImportError:
-                    pass 
+                    pass
             ctypes.windll.user32.SystemParametersInfoW(20, 0, str(path), 3)
             return f"Wallpaper set: {path.name}"
 

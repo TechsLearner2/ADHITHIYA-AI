@@ -1,3 +1,4 @@
+import shutil
 import subprocess
 import sys
 import json
@@ -279,10 +280,26 @@ def _open_vscode(project_dir: Path) -> bool:
         r"C:\Program Files\Microsoft VS Code\bin\code.cmd",
     ]
     for cmd in vscode_candidates:
+        # Resolve first: on Windows `code` is code.cmd, and CreateProcess
+        # can't run batch files directly. The old shell=True hid failures
+        # (a missing VS Code still reported success) and quote-stripped
+        # spaced paths through comspec /c.
+        resolved = shutil.which(cmd) or (cmd if Path(cmd).exists() else None)
+        if not resolved:
+            continue
         try:
+            if resolved.lower().endswith((".cmd", ".bat")):
+                # Batch file → route through cmd.exe with an extra quote
+                # layer so spaced paths survive cmd's /c quote stripping.
+                # A plain string + shell=False is passed verbatim to
+                # CreateProcess (no list2cmdline re-quoting).
+                args: str | list[str] = (
+                    f'cmd /c ""{resolved}" "{project_dir}""'
+                )
+            else:
+                args = [resolved, str(project_dir)]
             subprocess.Popen(
-                [cmd, str(project_dir)],
-                shell=True,
+                args,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL
             )

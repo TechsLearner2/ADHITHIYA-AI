@@ -1162,7 +1162,7 @@ class AdhithiyaAssistant:
                 response={"result": "ok", "silent": True}
             )
 
-        loop   = asyncio.get_event_loop()
+        loop   = asyncio.get_running_loop()
         result = "Done."
 
         try:
@@ -1414,6 +1414,11 @@ class AdhithiyaAssistant:
             action = str(args.get("action", "")).lower().strip()
             if action == "clean":
                 return "clean the desktop"
+            if action == "task":
+                # action=task exec()s model-generated code in a sandbox —
+                # never let a prompt-injected reply run it without the user
+                return ("run AI-generated code on this computer to: "
+                        + str(args.get("task") or "the requested desktop task")[:80])
         return None
 
     # ── Voice pipeline (mic → Whisper → LLM + tools → TTS → speakers) ─────────
@@ -1826,7 +1831,7 @@ class AdhithiyaAssistant:
                     warm = True
 
                 try:
-                    await asyncio.get_event_loop().run_in_executor(
+                    await asyncio.get_running_loop().run_in_executor(
                         self._audio_executor, stream.write, bytes(batch)
                     )
                 except (RuntimeError, asyncio.CancelledError):
@@ -1855,7 +1860,7 @@ class AdhithiyaAssistant:
         time_str = datetime.now().strftime("%H:%M")
 
         # Start fetching news immediately — runs in parallel while phase 1 plays
-        loop = asyncio.get_event_loop()
+        loop = asyncio.get_running_loop()
         news_future = loop.run_in_executor(None, _fetch_news_sync, "top world news today")
 
         await asyncio.sleep(0.3)
@@ -2134,7 +2139,7 @@ class AdhithiyaAssistant:
     # ── main loop ───────────────────────────────────────────────────────────
 
     async def run(self):
-        self._loop = asyncio.get_event_loop()
+        self._loop = asyncio.get_running_loop()
         self._speak_queue = asyncio.Queue(maxsize=200)
         self._transcript_queue = asyncio.Queue(maxsize=20)
         self.audio_in_queue = asyncio.Queue(maxsize=AUDIO_INPUT_QUEUE_LIMIT)
