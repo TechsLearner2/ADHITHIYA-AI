@@ -83,6 +83,14 @@ _KEY_CHARS = [c for c in (string.ascii_uppercase + string.digits)
 # ── AES-256-CBC ───────────────────────────────────────────────────────────────
 _AES_SALT = b'ADHITHIYA-DASHBOARD-v1'
 
+# Session tokens now expire: sliding 12h (refreshed on every authenticated
+# request). Previously tokens lived forever and the set grew unbounded.
+_TOKEN_TTL_SECS = 12 * 3600
+# Login brute-force damper: N failed key guesses inside the window locks
+# further attempts (the one-time key is only 6 chars / ~30 bits).
+_LOGIN_FAIL_LIMIT = 5
+_LOGIN_FAIL_WINDOW = 300.0
+
 
 def _derive_key(session_key: str) -> bytes:
     """SHA-256(sessionKey‖salt) → 32-byte AES-256 key (microseconds, no PBKDF2 needed)."""
@@ -335,7 +343,8 @@ def _ensure_crypto_js() -> None:
         print(f"[Dashboard] Encryption will fall back to CDN load on client.")
 
 
-_ensure_crypto_js()
+# NOTE: CryptoJS is fetched lazily from serve() — calling _ensure_crypto_js()
+# at import time blocked/offlined every `import dashboard.server`.
 
 
 # ── helpers ───────────────────────────────────────────────────────────────────
@@ -473,6 +482,8 @@ class DashboardServer:
     def __init__(self):
         self._ip                          = _local_ip()
         self._tokens: set[str]            = set()
+        self._token_expiry: dict[str, float] = {}  # auth_token → deadline
+        self._login_fails: list[float]    = []   # failed key-guess timestamps
         self._token_keys: dict[str, str]  = {}   # auth_token → session_key
         self._aes_cache:  dict[str, bytes]= {}   # session_key → AES bytes
         self._clients: set[WebSocket]     = set()
@@ -525,6 +536,49 @@ class DashboardServer:
             return _decrypt_cbc(self._aes_key(sk), enc_b64)
         except Exception:
             return None
+
+    # ── session-token lifecycle ───────────────────────────────────────────────
+
+    def _new_token(self, session_key: str) -> str:
+        """Mint a bearer token with a sliding 12h deadline (prunes stale ones)."""
+        self._prune_tokens()
+        tok = secrets.token_urlsafe(32)
+        self._tokens.add(tok)
+        self._token_expiry[tok] = time.time() + _TOKEN_TTL_SECS
+        self._token_keys[tok] = session_key
+        return tok
+
+    def _prune_tokens(self) -> None:
+        now = time.time()
+        for tok in [t for t, exp in self._token_expiry.items() if exp < now]:
+            self._tokens.discard(tok)
+            self._token_expiry.pop(tok, None)
+            self._token_keys.pop(tok, None)
+
+    def _token_ok(self, tok: str) -> bool:
+        """True for a live session token; expiry slides forward on use and
+        dead tokens are removed instead of accumulating forever."""
+        if not tok or tok not in self._tokens:
+            return False
+        exp = self._token_expiry.get(tok, 0.0)
+        if exp < time.time():
+            self._tokens.discard(tok)
+            self._token_expiry.pop(tok, None)
+            self._token_keys.pop(tok, None)
+            return False
+        self._token_expiry[tok] = time.time() + _TOKEN_TTL_SECS
+        return True
+
+    def _login_locked(self) -> bool:
+        """Rate-limit key guesses: ≥5 failures in 5 minutes → locked out."""
+        now = time.time()
+        self._login_fails = [t for t in self._login_fails
+                             if now - t < _LOGIN_FAIL_WINDOW]
+        del self._login_fails[:-_LOGIN_FAIL_LIMIT * 2]   # bound memory
+        return len(self._login_fails) >= _LOGIN_FAIL_LIMIT
+
+    def _login_failed(self) -> None:
+        self._login_fails.append(time.time())
 
     # ── callbacks ────────────────────────────────────────────────────────
 
@@ -581,7 +635,7 @@ class DashboardServer:
 
         def _auth(req: Request) -> bool:
             tok = req.headers.get("authorization", "").removeprefix("Bearer ").strip()
-            return bool(tok) and tok in self._tokens
+            return self._token_ok(tok)
 
         # serve CryptoJS from local cache, fallback to CDN redirect
         @app.get("/static/crypto.js")
@@ -611,11 +665,15 @@ class DashboardServer:
             body    = await req.json()
             entered = str(body.get("pin", "")).strip().upper()
             now     = time.time()
+            if self._login_locked():
+                return JSONResponse(
+                    {"ok": False,
+                     "error": "Too many attempts — wait a few minutes"},
+                    status_code=429)
             if entered in self._pending_keys and self._pending_keys[entered] > now:
                 del self._pending_keys[entered]          # one-time use
-                tok = secrets.token_urlsafe(32)
-                self._tokens.add(tok)
-                self._token_keys[tok] = entered
+                tok = self._new_token(entered)
+                self._login_fails.clear()
                 self._aes_key(entered)                   # pre-derive & cache
                 if self._connect_callback:
                     self._connect_callback()
@@ -624,6 +682,7 @@ class DashboardServer:
                 ))
                 # Bearer token in response body — no cookies needed (works on any browser/HTTP)
                 return JSONResponse({"ok": True, "token": tok})
+            self._login_failed()
             return JSONResponse({"ok": False, "error": "Invalid or expired key"},
                                 status_code=401)
 
@@ -631,7 +690,12 @@ class DashboardServer:
         async def auto_login(key: str = ""):
             """QR code target — validates one-time key, creates session, redirects phone."""
             now = time.time()
+            if self._login_locked():
+                return HTMLResponse(
+                    "Too many attempts — wait a few minutes.",
+                    status_code=429)
             if not key or key not in self._pending_keys or self._pending_keys[key] <= now:
+                self._login_failed()
                 return HTMLResponse("""<!DOCTYPE html>
 <html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width">
 <style>
@@ -644,10 +708,9 @@ class DashboardServer:
 </div></body></html>""")
 
             del self._pending_keys[key]
-            tok     = secrets.token_urlsafe(32)
+            self._login_fails.clear()
+            tok     = self._new_token(key)
             dev_tok = secrets.token_urlsafe(32)
-            self._tokens.add(tok)
-            self._token_keys[tok] = key
             self._aes_key(key)
             self._device_sessions[dev_tok] = {"session_key": key}
 
@@ -685,9 +748,7 @@ class DashboardServer:
             if not dev_tok or dev_tok not in self._device_sessions:
                 return JSONResponse({"ok": False}, status_code=401)
             session_key = self._device_sessions[dev_tok]["session_key"]
-            tok = secrets.token_urlsafe(32)
-            self._tokens.add(tok)
-            self._token_keys[tok] = session_key
+            tok = self._new_token(session_key)
             self._aes_key(session_key)
             if self._connect_callback:
                 self._connect_callback()
@@ -737,7 +798,7 @@ class DashboardServer:
         @app.websocket("/ws/phone-audio")
         async def phone_audio_ws(websocket: WebSocket, token: str = ""):
             tok = token.strip()
-            if not tok or tok not in self._tokens:
+            if not self._token_ok(tok):
                 await websocket.close(code=4001)
                 return
             await websocket.accept()
@@ -840,7 +901,7 @@ class DashboardServer:
         async def download_file(filename: str, token: str = ""):
             # Auth via query param — browser <a download> can't send custom headers
             tok = token.strip()
-            if not tok or tok not in self._tokens:
+            if not self._token_ok(tok):
                 return JSONResponse({"error": "Unauthorized"}, status_code=401)
             safe = re.sub(r'[/\\]', '', filename)
             path = self._uploads_dir / safe
@@ -851,7 +912,7 @@ class DashboardServer:
         @app.websocket("/ws")
         async def ws_ep(websocket: WebSocket, token: str = ""):
             tok = token.strip()
-            if not tok or tok not in self._tokens:
+            if not self._token_ok(tok):
                 await websocket.close(code=4001)
                 return
             await websocket.accept()
@@ -903,6 +964,9 @@ class DashboardServer:
         # Firewall setup runs in a thread — uvicorn starts immediately,
         # no waiting for UAC dialogs or subprocess timeouts.
         asyncio.get_running_loop().run_in_executor(None, _ensure_network_access, PORT)
+
+        # One-time CryptoJS fetch (was import-time — see NOTE above)
+        asyncio.get_running_loop().run_in_executor(None, _ensure_crypto_js)
 
         # Generate the TLS pair on first run so no private key ships in the repo.
         _ensure_certs()
