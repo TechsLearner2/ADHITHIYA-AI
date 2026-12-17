@@ -11,12 +11,16 @@ Install deps:  pip install fastapi "uvicorn[standard]" cryptography
 import asyncio
 import base64
 import hashlib
+import io
+import json
 import re
+import zipfile
 import secrets
 import socket
 import string
 import sys
 import time
+from datetime import datetime
 from pathlib import Path
 
 try:
@@ -28,7 +32,9 @@ except Exception:
 _DEPS_OK = False
 try:
     from fastapi import FastAPI, WebSocket, WebSocketDisconnect, Request
-    from fastapi.responses import HTMLResponse, JSONResponse, FileResponse
+    from fastapi.responses import (
+        HTMLResponse, JSONResponse, FileResponse, Response,
+    )
     import uvicorn
     _DEPS_OK = True
 except ImportError:
@@ -775,6 +781,116 @@ class DashboardServer:
             if not ok:
                 return JSONResponse({"error": "Not found"}, status_code=404)
             return JSONResponse({"ok": True})
+
+        @app.get("/api/backup")
+        async def backup(req: Request):
+            """Download config + memory + prompt as one dated zip."""
+            if not _auth(req):
+                return JSONResponse({"error": "Unauthorized"},
+                                    status_code=401)
+            from memory.config_manager import CONFIG_FILE
+            from memory.memory_manager import MEMORY_PATH
+            buf = io.BytesIO()
+            added = 0
+            with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+                for src, arc in [
+                    (CONFIG_FILE, "config/api_keys.json"),
+                    (MEMORY_PATH.parent / "long_term.json",
+                     "memory/long_term.json"),
+                    (BASE_DIR / "core" / "prompt.txt", "core/prompt.txt"),
+                ]:
+                    try:
+                        if Path(src).is_file():
+                            zf.write(str(src), arc)
+                            added += 1
+                    except OSError:
+                        pass
+                # every other memory/*.json (recipes, learned, …)
+                try:
+                    for f in sorted(MEMORY_PATH.parent.glob("*.json")):
+                        if f != MEMORY_PATH and f.is_file():
+                            zf.write(str(f), f"memory/{f.name}")
+                            added += 1
+                except OSError:
+                    pass
+            stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+            return Response(
+                content=buf.getvalue(),
+                media_type="application/zip",
+                headers={"Content-Disposition":
+                         f'attachment; filename="adhithiya-backup-'
+                         f'{stamp}.zip"',
+                         "X-Files-Included": str(added)},
+            )
+
+        @app.post("/api/restore")
+        async def restore(req: Request):
+            """Restore config + memory from an uploaded backup zip."""
+            if not _auth(req):
+                return JSONResponse({"error": "Unauthorized"},
+                                    status_code=401)
+            from memory.config_manager import CONFIG_FILE, CONFIG_DIR
+            from memory.memory_manager import MEMORY_PATH
+            body = await req.body()
+            if len(body) > 50 * 1024 * 1024:
+                return JSONResponse({"error": "Backup too large (50MB cap)"},
+                                    status_code=400)
+            try:
+                zf = zipfile.ZipFile(io.BytesIO(body))
+            except zipfile.BadZipFile:
+                return JSONResponse({"error": "Not a valid zip file"},
+                                    status_code=400)
+            allow = {"config/api_keys.json", "core/prompt.txt"}
+            restored: list[str] = []
+            errors: list[str] = []
+            # pass 1: validate EVERYTHING (paths + JSON) before writing
+            # anything — a bad member must not leave a half-restored box
+            plan: list[tuple[str, Path, bytes]] = []
+            with zf:
+                for info in zf.infolist():
+                    name = info.filename
+                    if name.endswith("/"):
+                        continue
+                    # zip-slip guard: normalize and stay inside allow-list
+                    norm = Path(name)
+                    parts = norm.parts
+                    if ".." in parts or norm.is_absolute():
+                        return JSONResponse(
+                            {"error": f"Unsafe path in zip: {name}"},
+                            status_code=400)
+                    if name.startswith("memory/") and name.endswith(".json"):
+                        target = MEMORY_PATH.parent / Path(name).name
+                    elif name in allow:
+                        target = (CONFIG_DIR / "api_keys.json"
+                                  if name.startswith("config/")
+                                  else BASE_DIR / "core" / "prompt.txt")
+                    else:
+                        continue        # silently skip unknown members
+                    try:
+                        raw = zf.read(info)
+                        if target.suffix == ".json":
+                            json.loads(raw.decode("utf-8"))  # validate
+                    except Exception as exc:  # noqa: BLE001
+                        return JSONResponse(
+                            {"error": f"Invalid JSON in {name}: {exc}"},
+                            status_code=400)
+                    plan.append((name, target, raw))
+            # pass 2: write validated members atomically
+            for name, target, raw in plan:
+                try:
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    tmp = target.with_suffix(target.suffix + ".tmp")
+                    tmp.write_bytes(raw)
+                    tmp.replace(target)
+                    restored.append(name)
+                except Exception as exc:  # noqa: BLE001
+                    errors.append(f"{name}: {exc}")
+            return JSONResponse({
+                "ok": not errors,
+                "restored": restored,
+                "errors": errors,
+                "note": "Restart ADHITHIYA to apply config changes.",
+            })
 
         @app.post("/api/command")
         async def command(req: Request):

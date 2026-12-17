@@ -962,6 +962,17 @@ class AdhithiyaAssistant:
                     self.ui.write_log(f"LEARN: no verified fix was found or saved for '{name}'.")
                     return
                 self.ui.write_log(f"LEARN: evidence-backed guidance saved for '{name}'.")
+                # Live dashboard: push the new fix to any connected phone.
+                if self._dashboard:
+                    try:
+                        asyncio.create_task(self._dashboard.broadcast({
+                            "type": "learn",
+                            "tool": name,
+                            "text": f"New verified fix for {name}: "
+                                    f"{guidance[:140]}",
+                        }))
+                    except Exception:   # noqa: BLE001 - broadcast is cosmetic
+                        pass
                 # Auto-execute: one learned-fix retry per tool per session.
                 if self.ui.muted or name in self._auto_retried:
                     return
@@ -1000,6 +1011,21 @@ class AdhithiyaAssistant:
                 digest = f"Could not read learned fixes: {e}"
             self.ui.write_log(f"[Learned] {digest}")
             self.speak(digest)
+            return
+        if lowered in {"/help", "/commands", "/?"}:
+            # Discoverability: nothing listed the local commands before.
+            self.ui.write_log(f"You: {stripped}")
+            help_text = (
+                "Local commands: /help (this list), "
+                "/learned or /fixes (what I've learned), "
+                "/recipes (verified task recipes), "
+                "/agent status, /agent reset, /agent plan <goal>, "
+                "/pause, /mute, /stop, /voice, /brain, /chat brain, "
+                "/chat api, /lang, /pin, /pair, /forget, /clear, "
+                "/forget <phrase>, /commands, /help."
+            )
+            self.ui.write_log(f"[Help] {help_text}")
+            self.speak(help_text)
             return
         if lowered in {"/agent status", "/agent reset"} or lowered.startswith("/agent plan "):
             self.ui.write_log(f"You: {stripped}")
@@ -2475,11 +2501,21 @@ def main():
         try:
             # Startup "sleep" pass — prune retired/stale learned fixes
             # in the background of an already-daemon thread.
-            from memory.self_learning import consolidate_learned
+            from memory.self_learning import (
+                consolidate_learned, consolidate_learned_llm,
+            )
             stats = consolidate_learned()
             if stats.get("dropped"):
                 print(f"[Learn] Consolidation dropped {stats['dropped']} "
                       f"stale entries ({stats['tools']} tools kept).")
+            # LLM-assisted deep clean of overlapping proven fixes (gated:
+            # >=2 proven, 24h cooldown, validated — see self_learning).
+            try:
+                summary = consolidate_learned_llm()
+                if summary:
+                    print(f"[Learn] {summary}")
+            except Exception as exc:  # noqa: BLE001
+                print(f"[Learn] LLM consolidation unavailable: {exc}")
         except Exception:
             pass
         try:

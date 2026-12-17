@@ -3,6 +3,31 @@
 This repository has no tagged or published releases yet. Keep changes under
 **Unreleased** until the first release version is chosen and published.
 
+## Tier 1 — LLM consolidation, /help, live learn events, backup/restore (2026-12-17)
+
+- **LLM-assisted consolidation** (`consolidate_learned_llm` in
+  memory/self_learning.py) — the deferred "deep clean": one model call
+  merges overlapping **proven** fixes into canonical notes. Gated like every
+  other learning action: ≥2 proven fixes required, 24h cooldown persisted
+  in `_meta` (consumed up-front so a failing model can't cause a startup
+  retry storm), proposed merges are index/text-validated, and any bad JSON
+  or exception changes nothing. Runs once in the background runner thread
+  right after the mechanical pass.
+- **`/help` command** — `/help` (aliases `/commands`, `/?`) recites every
+  local text command; nothing listed them before.
+- **Live learn events** — when a verified fix is saved, the dashboard
+  websocket now pushes `{"type":"learn"}`; the phone shows a 🧠 toast and
+  refreshes the learned panel if it's open (dashboard/server.py broadcast
+  already existed — main.py now emits, app.html consumes).
+- **Backup / restore** — `GET /api/backup` streams a zip of
+  `config/api_keys.json` + `memory/*.json` + `core/prompt.txt`;
+  `POST /api/restore` validates every member (paths + JSON) BEFORE writing
+  anything, with a 50 MB cap, zip-slip guard, and allow-listed paths only.
+  ⬇ backup / ⬆ restore buttons live in the 🧠 panel header.
+- Session-wide `tests/conftest.py` (prefer-real audio/UI stubs) so every
+  test file can import `main`.
+- Tests: +15 → 305 pass.
+
 ## Testing & DX — real chat e2e, coverage in CI, pre-commit hook (2026-12-08)
 
 - **Chat-ladder end-to-end test** (`tests/test_chat_e2e.py`) — a local
