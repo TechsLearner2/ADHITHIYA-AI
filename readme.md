@@ -379,6 +379,7 @@ Notes:
 | `audio_prebuffer_ms` | Jitter cushion before playback starts each turn (`0`–`1000`, default `80`). Higher = smoother but slightly slower first syllable; lower = snappier but more sensitive to network jitter |
 | `audio_blocksize` | Output buffer size in frames (`0` = let the OS choose, default `512`). Smaller = lower latency |
 | `ui_color` | UI accent colour (also changeable from the ⚙ menu) |
+| `dashboard_host` | Address the remote dashboard binds to (default `0.0.0.0` = whole LAN). Set `127.0.0.1` for local-only access on shared machines, or a specific LAN IP. Invalid values fall back to the default |
 
 ## 🛡️ Safety
 

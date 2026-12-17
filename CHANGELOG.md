@@ -3,6 +3,22 @@
 This repository has no tagged or published releases yet. Keep changes under
 **Unreleased** until the first release version is chosen and published.
 
+## Security — console redaction + configurable dashboard bind (2026-12-08)
+
+- **Credential redaction on every console print** — the tool-call echo
+  (`🔧 args`), the tool result echo (`📤 result`), the circuit-breaker
+  message, and the `save_memory` value log now pass through
+  `redact_for_log()` (memory/self_learning.py). The secret regex was also
+  widened: quoted `api_key": "…"` forms plus bare `sk-` / `ghp_` / `xox…` /
+  `AIza…` key shapes — learned-fix extraction and logs share the same
+  protection.
+- **`dashboard_host` config** — the dashboard bind address (both HTTPS
+  listeners) is read from config instead of a hardcoded `0.0.0.0`; set
+  `127.0.0.1` for local-only access on shared machines. Values are
+  validated (IP/hostname characters only) and fall back to the default.
+  Documented in the readme config table.
+- Tests: +8 (`test_security_hardening.py`) → 280 pass.
+
 ## Reliability — circuit breaker, subprocess timeouts, prompt cache, Windows CI (2026-12-08)
 
 - **Per-tool circuit breaker** (`core/circuit.py`) — 3 failures within a

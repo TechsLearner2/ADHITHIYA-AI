@@ -72,6 +72,7 @@ from memory.adaptive_learning import (
 from memory.self_learning import (
     learn_from_failure, format_learned_for_prompt, attach_learned_fix,
     note_execution_outcome, format_recipes_for_prompt, summarize_learned,
+    redact_for_log,
 )
 
 from actions.file_processor import file_processor
@@ -1208,7 +1209,7 @@ class AdhithiyaAssistant:
         name = fc.name
         args = dict(fc.args or {})
 
-        print(f"[ADHITHIYA] 🔧 {name}  {args}")
+        print(f"[ADHITHIYA] 🔧 {name}  {redact_for_log(args, 400)}")
         self.ui.set_state("THINKING")
 
         # Circuit breaker: 3 quick failures → cooldown. Block BEFORE dispatch
@@ -1223,7 +1224,7 @@ class AdhithiyaAssistant:
                        f"— {hint}")
             if not self.ui.muted:
                 self.ui.set_state("LISTENING")
-            print(f"[ADHITHIYA] 📤 {name} → {str(blocked)[:80]}")
+            print(f"[ADHITHIYA] 📤 {name} → {redact_for_log(blocked, 80)}")
             return _FR(id=fc.id, name=name, response={"result": blocked})
 
         if name == "save_memory":
@@ -1232,7 +1233,7 @@ class AdhithiyaAssistant:
             value    = args.get("value", "")
             if key and value:
                 update_memory({category: {key: {"value": value}}})
-                print(f"[Memory] 💾 save_memory: {category}/{key} = {value}")
+                print(f"[Memory] 💾 save_memory: {category}/{key} = {redact_for_log(value, 120)}")
             if not self.ui.muted:
                 self.ui.set_state("LISTENING")
             record_tool_outcome(name, True)
@@ -1493,7 +1494,7 @@ class AdhithiyaAssistant:
         if not self.ui.muted:
             self.ui.set_state("LISTENING")
 
-        print(f"[ADHITHIYA] 📤 {name} → {str(result)[:80]}")
+        print(f"[ADHITHIYA] 📤 {name} → {redact_for_log(result, 80)}")
         return _FR(
             id=fc.id, name=name,
             response={"result": result}

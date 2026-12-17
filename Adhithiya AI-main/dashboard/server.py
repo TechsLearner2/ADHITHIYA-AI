@@ -51,6 +51,25 @@ else:
     STATIC_DIR = Path(__file__).parent / "static"
 PORT        = 8000
 MAX_UPLOAD_MB = 500
+_DASHBOARD_HOST_RE = re.compile(r"^[A-Za-z0-9.\-:_]+$")
+
+
+def _dashboard_host() -> str:
+    """Bind address: `dashboard_host` from config, default 0.0.0.0.
+
+    Restricted environments (shared machines, hardened installs) can set
+    `dashboard_host` to `127.0.0.1` (local-only) or a specific LAN IP.
+    Anything that doesn't look like an IP/hostname falls back to the
+    default instead of crashing the server at startup.
+    """
+    try:
+        from memory.config_manager import load_api_keys
+        host = str(load_api_keys().get("dashboard_host") or "").strip()
+    except Exception:        # noqa: BLE001
+        return "0.0.0.0"
+    if host and _DASHBOARD_HOST_RE.match(host):
+        return host
+    return "0.0.0.0"
 
 
 def _make_uploads_dir() -> Path:
@@ -968,7 +987,7 @@ class DashboardServer:
         ssl_cert = BASE_DIR / "config" / "certs" / "adhithiya.crt"
         asyncio.get_running_loop().run_in_executor(None, _ensure_network_access, PORT + 1)
         cfg = uvicorn.Config(
-            self.app, host="0.0.0.0", port=PORT + 1, log_level="warning",
+            self.app, host=_dashboard_host(), port=PORT + 1, log_level="warning",
             ssl_keyfile=str(ssl_key), ssl_certfile=str(ssl_cert),
         )
         print(f"[Dashboard] Manual entry:  {self._ip}:{PORT + 1}  (type in browser, accept cert once)")
@@ -998,7 +1017,7 @@ class DashboardServer:
             asyncio.create_task(self._serve_alias())
 
         cfg = uvicorn.Config(
-            self.app, host="0.0.0.0", port=PORT, log_level="warning",
+            self.app, host=_dashboard_host(), port=PORT, log_level="warning",
             **({"ssl_keyfile": str(ssl_key), "ssl_certfile": str(ssl_cert)} if use_ssl else {}),
         )
 

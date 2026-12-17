@@ -39,8 +39,15 @@ _MAX_LOG = 6              # bounded episodic log lines per issue
 _MERGE_JACCARD = 0.7      # near-duplicate guidance merges (support++)
 
 _SECRET_RE = re.compile(
-    r"(?i)\b(api[_-]?key|token|password|passwd|secret|authorization|bearer)"
-    r"\b\s*[:=]?\s*[\w\-]{8,}"
+    r"(?i)\b(api[_-]?key|token|password|passwd|secret|authorization|bearer)\b"
+    # separator: optional quotes around an optional :/= then optional quotes
+    # (covers `api_key": "value`, `token=value`, `Bearer value`)
+    r"""["']?\s*(?:[:=]\s*)?["']?\s*[\w\-]{8,}"""
+    # bare credential shapes with no label around them
+    r"|\bsk-[A-Za-z0-9_\-]{8,}"
+    r"|\bghp_[A-Za-z0-9]{8,}"
+    r"|\bxox[baprs]-[A-Za-z0-9\-]{8,}"
+    r"|\bAIza[0-9A-Za-z_\-]{8,}"
 )
 _ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
 _INJECT_RE = re.compile(
@@ -80,8 +87,15 @@ _GUIDANCE_GENERIC = set("""
 def _redact(value: object, limit: int = 400) -> str:
     """Strip ANSI codes and redact anything that looks like a credential."""
     text = _ANSI_RE.sub("", str(value or ""))
-    text = _SECRET_RE.sub(lambda m: f"{m.group(1)}=***", text)
+    text = _SECRET_RE.sub(
+        lambda m: f"{m.group(1)}=***" if m.group(1) else "***", text)
     return text.strip()[:limit]
+
+
+def redact_for_log(value: object, limit: int = 400) -> str:
+    """Public redaction for console output — tool args/results and saved
+    values must never print credentials to stdout or a shipped log file."""
+    return _redact(value, limit)
 
 
 def _load() -> dict:
