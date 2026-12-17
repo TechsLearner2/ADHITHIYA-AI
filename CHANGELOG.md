@@ -3,6 +3,25 @@
 This repository has no tagged or published releases yet. Keep changes under
 **Unreleased** until the first release version is chosen and published.
 
+## Tier 4 — browser smoke test, failure clustering (2026-12-17)
+
+- **Playwright UI smoke test** (`tests/test_ui_smoke.py` + `ui-smoke` CI
+  job): boots the real dashboard on a free port with the REAL app.html,
+  launches chromium, seeds the session token before any JS runs, asserts
+  the composer/status pill render, opens the 🧠 panel, and waits for the
+  learned list to actually fill (health line / entries / empty state).
+  `importorskip` locally; the CI job installs chromium `--with-deps`.
+- **Failure clustering** (`cause_signature` in memory/self_learning.py):
+  every learned issue now carries a normalized `cause` key — uuids,
+  hex addresses, numbers (ports/codes), and file paths are stripped so
+  "connection refused on port 8080" and "…port 9090" group together.
+  Tagged at creation (new-issue + merge branches of `learn_from_failure`);
+  `consolidate_learned()` backfills legacy issues, sorts each tool's list
+  so identical causes sit adjacent, and returns a `causes` count;
+  `summarize_learned()` appends "Grouped into N distinct failure causes."
+  when there is more than one; `learned_entries()` exposes `cause` per fix.
+- Tests: +7 → 330 pass (3 skipped: UI smoke needs chromium), ruff clean.
+
 ## Tier 3 — dependency audit, secret scanning, CSP, dependabot (2026-12-17)
 
 - **pip-audit CI job** (run locally first, as always): the audit found

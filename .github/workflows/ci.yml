@@ -108,6 +108,25 @@ jobs:
       - name: Scan tracked files for credential-shaped strings
         run: python scripts/scan_secrets.py
 
+  ui-smoke:
+    name: UI smoke (Playwright)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - name: Install dashboard deps + playwright
+        run: |
+          python -m pip install --quiet fastapi "uvicorn[standard]" \
+            python-multipart cryptography httpx numpy pytest playwright
+      - name: Install chromium
+        run: python -m playwright install --with-deps chromium
+      - name: Run browser smoke test
+        working-directory: "Adhithiya AI-main"
+        run: python -m pytest tests/test_ui_smoke.py -v
+
   tests-windows:
     # The learning/auto-repair paths (cmd /c dispatch, PowerShell helpers)
     # are Windows-specific and were never exercised in CI — run the suite on

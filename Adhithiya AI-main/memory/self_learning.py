@@ -84,6 +84,28 @@ _GUIDANCE_GENERIC = set("""
 """.split())
 
 
+_CAUSE_NOISE = re.compile(
+    r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b"
+    r"|\b0x[0-9a-f]+\b"
+    r"|\b\d+\b"
+    r"|[\w./\\-]*[\w.-]+\.(?:py|log|json|txt|db)\b",
+    re.IGNORECASE)
+
+
+def cause_signature(error: object, tool: str = "") -> str:
+    """Normalize a failure into a cluster key.
+
+    The same underlying problem arrives as different strings across runs
+    ("connection refused on port 8080" vs "…port 9090", a new request id
+    each time); stripping volatile bits makes them group together for
+    consolidation and the dashboard.
+    """
+    msg = _CAUSE_NOISE.sub("*", str(error or ""))
+    msg = re.sub(r"\s+", " ", msg).strip().lower().rstrip(".")
+    msg = msg[:120] or "unknown"
+    return f"{tool}: {msg}" if tool else msg
+
+
 def _redact(value: object, limit: int = 400) -> str:
     """Strip ANSI codes and redact anything that looks like a credential."""
     text = _ANSI_RE.sub("", str(value or ""))
@@ -360,12 +382,15 @@ def learn_from_failure(
                     if record not in ev:
                         ev.append(record)
                 item["evidence"] = ev[:5]
+                item.setdefault("cause",
+                                cause_signature(error, tool_name))
                 merged = True
                 break
     if not merged:
         issues.append({
             "issue": error_clean[:200],
             "guidance": guidance,
+            "cause": cause_signature(error, tool_name),
             "evidence": evidence,
             "support": 1,
             "applied": 0, "confirmed": 0, "missed": 0,
@@ -738,6 +763,7 @@ def consolidate_learned() -> dict:
     today = datetime.now().date()
     dropped = 0
     changed = False
+    all_causes: set[str] = set()
     for tool in list(data):
         if tool.startswith("_"):
             continue                      # reserved (_meta), not a tool
@@ -756,6 +782,11 @@ def consolidate_learned() -> dict:
                 dropped += 1
                 changed = True
                 continue
+            if not issue.get("cause"):
+                issue["cause"] = cause_signature(
+                    issue.get("issue", issue.get("guidance", "")), tool)
+                changed = True
+            all_causes.add(issue["cause"])
             guidance = str(issue.get("guidance", "")).strip()
             if not guidance or guidance in seen:
                 dropped += 1
@@ -787,6 +818,8 @@ def consolidate_learned() -> dict:
             dropped += len(kept) - ISSUES_PER_TOOL
             kept = kept[:ISSUES_PER_TOOL]
             changed = True
+        # cluster: same failure cause sits next to its siblings
+        kept.sort(key=lambda i: str(i.get("cause", "")))
         entry["issues"] = kept
     if len(data) > MAX_ENTRIES:
         newest = sorted(data, key=lambda t: str(data[t].get("updated", "")),
@@ -800,7 +833,8 @@ def consolidate_learned() -> dict:
         except Exception as exc:  # noqa: BLE001
             print(f"[Learn] Consolidation save failed: {exc}")
     real_tools = sum(1 for k in data if not k.startswith("_"))
-    return {"tools": real_tools, "dropped": dropped}
+    return {"tools": real_tools, "dropped": dropped,
+            "causes": len(all_causes)}
 
 
 def _proven_fixes(data: dict) -> list[tuple[str, int, dict]]:
@@ -950,6 +984,7 @@ def summarize_learned() -> str:
     """Spoken/text digest of what has been learned (transparency command)."""
     data = _load()
     fixes = proven = retired = 0
+    causes: set[str] = set()
     proven_rows: list[str] = []
     for tool, entry in data.items():
         if not isinstance(entry, dict):
@@ -960,6 +995,8 @@ def summarize_learned() -> str:
             if not _safe_guidance(str(issue.get("guidance", ""))):
                 continue
             fixes += 1
+            causes.add(str(issue.get("cause") or cause_signature(
+                issue.get("issue", ""), tool)))
             confirmed = int(issue.get("confirmed", 0))
             missed = int(issue.get("missed", 0))
             if confirmed >= _CONFIRM_PROVEN:
@@ -980,6 +1017,8 @@ def summarize_learned() -> str:
              + (f", and {recipe_n} proven task recipes." if recipe_n else ".")]
     for row in proven_rows:
         lines.append(f"Proven — {row}.")
+    if fixes > 1 and len(causes) > 1:
+        lines.append(f"Grouped into {len(causes)} distinct failure causes.")
     return " ".join(lines)
 
 
@@ -1012,6 +1051,8 @@ def learned_entries() -> list[dict]:
                 "proven": confirmed >= _CONFIRM_PROVEN,
                 "retired": missed >= _STRIKE_LIMIT and confirmed == 0,
                 "updated": str(issue.get("updated", "")),
+                "cause": str(issue.get("cause") or cause_signature(
+                    issue.get("issue", ""), tool)),
             })
     return out
 

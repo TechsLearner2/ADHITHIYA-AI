@@ -1,0 +1,100 @@
+"""End-to-end browser smoke test for the dashboard.
+
+CI job `ui-smoke` installs playwright + chromium and runs this file.
+Locally it skips (importorskip) unless playwright happens to be present.
+"""
+import socket
+import sys
+import threading
+import time
+import urllib.request
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+pytest.importorskip("playwright.sync_api",
+                    reason="playwright not installed (CI ui-smoke job)")
+
+from playwright.sync_api import sync_playwright  # noqa: E402
+
+SMOKE_TOKEN = "smoke-token"
+
+
+def _free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return int(s.getsockname()[1])
+
+
+@pytest.fixture()
+def dashboard_url():
+    import asyncio
+
+    import uvicorn
+
+    from dashboard.server import (UPLOADS_DIR, DashboardServer, _read)
+
+    server = DashboardServer.__new__(DashboardServer)
+    server._tokens = {SMOKE_TOKEN}
+    server._token_expiry = {SMOKE_TOKEN: 9e18}
+    server._token_keys = {}
+    server._login_fails = []
+    server._pending_keys = {}
+    server._device_sessions = {}
+    server._command_queue = asyncio.Queue()
+    server._phone_audio_queue = asyncio.Queue(maxsize=200)
+    server._wake_callback = None
+    server._connect_callback = None
+    server._uploads_dir = UPLOADS_DIR
+    server._login_html = _read("login.html")
+    server._app_html = _read("app.html")     # the REAL ui under test
+    server._ip = "127.0.0.1"
+    app = DashboardServer._build_app(server)
+
+    port = _free_port()
+    cfg = uvicorn.Config(app, host="127.0.0.1", port=port,
+                         log_level="warning")
+    srv = uvicorn.Server(cfg)
+    thread = threading.Thread(target=srv.run, daemon=True)
+    thread.start()
+    base = f"http://127.0.0.1:{port}"
+    for _ in range(100):
+        try:
+            urllib.request.urlopen(base + "/login", timeout=0.3)
+            break
+        except Exception:            # noqa: BLE001 - still starting
+            time.sleep(0.1)
+    else:
+        srv.should_exit = True
+        pytest.fail("dashboard server did not start")
+    yield base
+    srv.should_exit = True
+    thread.join(timeout=5)
+
+
+def test_page_loads_and_learn_panel_opens(dashboard_url):
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        page = browser.new_page()
+        # same init as a logged-in device: token present before any JS runs
+        page.add_init_script(
+            f"sessionStorage.setItem('adhithiya_token', '{SMOKE_TOKEN}');"
+            "sessionStorage.setItem('adhithiya_key', 'smoke-key');")
+        page.goto(dashboard_url + "/", wait_until="domcontentloaded")
+
+        # the assistant chrome renders (composer + status pill present)
+        page.wait_for_selector("#inp", timeout=15000)
+        page.wait_for_selector("#pill", timeout=5000)
+
+        # open the 🧠 learned panel and wait for its list to actually
+        # fill (status line, entries, or the empty-state text)
+        page.click("#learn-btn")
+        page.wait_for_selector("#learn-ov", timeout=5000)
+        page.wait_for_selector("#learn-list", timeout=5000)
+        page.wait_for_function(
+            "() => { const el = document.getElementById('learn-list');"
+            " return el && el.textContent.trim().length > 0; }",
+            timeout=10000)
+        browser.close()
