@@ -73,6 +73,7 @@ jobs:
         with:
           name: pytest-output-ubuntu-${{ matrix.python-version }}
           path: pytest-out.txt
+          if-no-files-found: error
 
   tests-windows:
     # The learning/auto-repair paths (cmd /c dispatch, PowerShell helpers)
@@ -96,11 +97,28 @@ jobs:
       - name: Run test suite (Windows)
         shell: pwsh
         run: |
-          python -m pytest tests/ -q 2>&1 | Tee-Object -FilePath pytest-out.txt
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python --version
+          try {
+            $out = python -m pytest tests/ -q 2>&1 | ForEach-Object { $_.ToString() }
+          } catch {
+            Write-Host "::error::pytest launch failed: $_"
+            exit 1
+          }
+          $out | Set-Content -Encoding utf8 pytest-out.txt
+          $out | Select-Object -Last 25 | ForEach-Object { Write-Host $_ }
+          if ($LASTEXITCODE -ne 0) {
+            $out | Where-Object { $_ -match 'FAILED|Error|error|assert' } |
+              Select-Object -Last 20 |
+              ForEach-Object {
+                $m = $_.Replace('%', '%25').Replace('\r', '').Replace('\n', '')
+                Write-Host "::error::$m"
+              }
+            exit $LASTEXITCODE
+          }
       - name: Upload pytest output
         if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: pytest-output-windows
           path: pytest-out.txt
+          if-no-files-found: error
