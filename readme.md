@@ -319,11 +319,43 @@ For a gateway, choose it in the setup screen or use a configuration like this
 }
 ```
 
+### FreeLLMAPI (free multi-provider gateway)
+
+[FreeLLMAPI](https://github.com/tashfeenahmed/freellmapi) is a local
+OpenAI-compatible gateway: one unified key routes across many free providers.
+Install it (Docker Compose, the desktop app, or `npx`), add your provider keys
+in its dashboard, then point ADHITHIYA at it — either with the **🌐 FREELLMAPI**
+preset button in setup or directly:
+
+```json
+{
+  "provider": "gateway",
+  "gateway_base_url": "http://localhost:3001/v1",
+  "gateway_api_key": "freellmapi-…",
+  "gateway_model": "auto",
+  "stt_model": "auto",
+  "tts_model": "auto",
+  "image_model": "auto"
+}
+```
+
+Notes:
+
+- Keys starting with `freellmapi-` are auto-detected as the gateway provider
+  in setup's AUTO mode.
+- Start FreeLLMAPI **before** ADHITHIYA — the boot log probes the gateway and
+  reports "N models ready", a rejected key, or a dead endpoint in plain words.
+- The unified key alone routes nothing: add provider keys (e.g. a Groq
+  `gsk_…`) and enable models in FreeLLMAPI's dashboard first.
+- `auto` model IDs let the router pick (`auto:fast` / `auto:smart` and pinned
+  model IDs also work). Every response carries `X-Routed-Via` so you can see
+  which provider actually answered.
+
 | Key | What it does |
 | --- | --- |
 | `provider` | Optional explicit brain selection: `groq`, `openai`, `gateway`, `builtin` or `local`. If omitted, one saved cloud key selects its provider; multiple keys require an explicit choice |
 | `groq_api_key` / `openai_api_key` / `gateway_api_key` | Provider-specific API key; a single key is enough for automatic provider selection |
-| `api_key` | Optional generic key; common `gsk_`, `sk-or-`, and `sk-` prefixes are detected (otherwise choose the provider explicitly) |
+| `api_key` | Optional generic key; common `gsk_`, `sk-or-`, `sk-`, and `freellmapi-` prefixes are detected (otherwise choose the provider explicitly) |
 | `gateway_base_url` | OpenAI-compatible gateway base URL; default `https://openrouter.ai/api/v1`. `gateway_url` is accepted as an alias |
 | `gateway_model` | Optional gateway chat model ID (default `openrouter/auto`; set this if your endpoint does not support auto-routing) |
 | `gateway_chat_fallbacks` | Optional comma-separated model IDs to try if the gateway rejects the primary model |
@@ -337,11 +369,12 @@ For a gateway, choose it in the setup screen or use a configuration like this
 | `builtin_gpu_layers` | GPU offload layers (Apple Silicon: try `99`; default `0` = CPU) |
 | `assistant_name` / `user_name` | Change what it calls itself / you |
 | `chat_model` | Optional general chat-model override (Groq default `openai/gpt-oss-120b`; OpenAI default `gpt-4o-mini`). The gateway uses `gateway_model` |
-| `stt_model` | Speech-to-text model (Groq default `whisper-large-v3-turbo`; OpenAI default `whisper-1`) |
+| `stt_model` | Speech-to-text model (Groq default `whisper-large-v3-turbo`; OpenAI default `whisper-1`; gateway default `whisper-1` — set `auto` on FreeLLMAPI for failover) |
 | `say_voice` | macOS voice used as the Groq speech **fallback** (e.g. `Samantha`); leave empty for the system voice |
 | `groq_tts_voice` | Groq Orpheus voice — `troy`, `autumn`, `hannah`, `austin` (default `troy`) |
-| `tts_voice` | OpenAI speaking voice — `alloy`, `echo`, `fable`, `onyx`, `nova`, `shimmer`, `coral`, `sage`, `ash`, `ballad` (OpenAI provider only) |
-| `image_model` | OpenAI image model (default `gpt-image-1`) — *creating* images needs the `openai` provider; screen-vision on Groq uses Qwen |
+| `tts_voice` | Speaking voice — `alloy`, `echo`, `fable`, `onyx`, `nova`, `shimmer`, `coral`, `sage`, `ash`, `ballad` (OpenAI and gateway providers) |
+| `tts_model` | Text-to-speech model (default `gpt-4o-mini-tts`, fallback `tts-1`). Set `auto` when using FreeLLMAPI — otherwise TTS calls fail and replies come back silent |
+| `image_model` | Image model (default `gpt-image-1`, fallback `dall-e-3`) — *creating* images works on the `openai` and `gateway` providers (set `auto` on FreeLLMAPI); not available on Groq/local/builtin. Screen-vision on Groq uses Qwen |
 | `audio_prebuffer_ms` | Jitter cushion before playback starts each turn (`0`–`1000`, default `80`). Higher = smoother but slightly slower first syllable; lower = snappier but more sensitive to network jitter |
 | `audio_blocksize` | Output buffer size in frames (`0` = let the OS choose, default `512`). Smaller = lower latency |
 | `ui_color` | UI accent colour (also changeable from the ⚙ menu) |

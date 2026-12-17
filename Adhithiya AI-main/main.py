@@ -2293,7 +2293,7 @@ def main():
         ui.wait_for_api_key()
         assistant = AdhithiyaAssistant(ui)
         try:
-            from core.llm import provider, _ollama_health, prewarm_local
+            from core.llm import provider, _ollama_health, gateway_health, prewarm_local
             if provider() in ("local", "builtin"):
                 _ensure_offline_hearing(ui)
             if provider() == "local":
@@ -2334,6 +2334,14 @@ def main():
                            "(compile/download/start).")
                 threading.Thread(target=_auto_brain, daemon=True,
                                  name="brain-bootstrap").start()
+            elif provider() == "gateway":
+                # Probe the gateway (FreeLLMAPI / OpenRouter / any
+                # OpenAI-compatible endpoint) so a dead gateway or a bad key
+                # is named in plain words at boot instead of on first reply.
+                ok, msg = gateway_health()
+                tag = "✅" if ok else "⚠"
+                ui.write_log(f"SYS: {tag} {msg}")
+                print(f"[ADHITHIYA] Gateway: {tag} {msg}")
         except Exception:
             pass
         try:
