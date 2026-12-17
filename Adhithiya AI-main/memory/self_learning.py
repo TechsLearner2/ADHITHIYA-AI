@@ -610,3 +610,267 @@ def attach_learned_fix(tool_name: str, result: object) -> str:
         "the same task ONCE using this fix instead of the old approach; if it "
         "still fails, stop and report honestly."
     )
+
+
+# ── proven task recipes (Voyager-style success commits) ──────────────────────
+
+RECIPE_PATH = get_data_dir() / "memory" / "success_recipes.json"
+MAX_RECIPES = 30
+
+
+def _load_json(path) -> dict:
+    try:
+        if path.exists():
+            data = json.loads(path.read_text(encoding="utf-8"))
+            return data if isinstance(data, dict) else {}
+    except Exception:
+        pass
+    return {}
+
+
+def _save_json(path, data: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    with _lock:
+        try:
+            tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False),
+                           encoding="utf-8")
+            tmp.replace(path)
+        finally:
+            try:
+                tmp.unlink(missing_ok=True)
+            except OSError:
+                pass
+
+
+def save_recipe(goal: str, tools: list[str]) -> bool:
+    """Commit a verified working flow (success is the environment signal).
+
+    Near-duplicate goals merge with a support count instead of appending;
+    bounded to MAX_RECIPES most recent. Returns whether anything was saved.
+    """
+    goal_clean = " ".join(str(goal or "").split())[:160]
+    tools = [str(t) for t in (tools or []) if t][:8]
+    if len(goal_clean) < 8 or len(tools) < 2:
+        return False
+    data = _load_json(RECIPE_PATH)
+    recipes = data.get("recipes")
+    if not isinstance(recipes, list):
+        recipes = []
+    today = datetime.now().strftime("%Y-%m-%d")
+    gterms = _terms(goal_clean)
+    for rec in recipes:
+        if not isinstance(rec, dict) or not gterms:
+            continue
+        old = _terms(rec.get("goal", ""))
+        if not old:
+            continue
+        if len(gterms & old) / len(gterms | old) >= 0.6:
+            rec["support"] = int(rec.get("support", 1)) + 1
+            rec["updated"] = today
+            merged = list(rec.get("tools") or [])
+            for t in tools:
+                if t not in merged:
+                    merged.append(t)
+            rec["tools"] = merged[:8]
+            _save_json(RECIPE_PATH, data)
+            return True
+    recipes.append({"goal": goal_clean, "tools": tools,
+                    "support": 1, "updated": today})
+    data["recipes"] = recipes[-MAX_RECIPES:]
+    _save_json(RECIPE_PATH, data)
+    return True
+
+
+def format_recipes_for_prompt() -> str:
+    """Outcome-verified flows (distinct from untrusted web guidance)."""
+    data = _load_json(RECIPE_PATH)
+    recipes = data.get("recipes")
+    if not isinstance(recipes, list) or not recipes:
+        return ""
+    blocks = []
+    for rec in recipes[-6:][::-1]:
+        if not isinstance(rec, dict):
+            continue
+        goal = str(rec.get("goal", "")).strip()
+        tools = [str(t) for t in (rec.get("tools") or []) if t]
+        if not goal or not tools:
+            continue
+        support = int(rec.get("support", 1))
+        suffix = f" (worked ×{support})" if support > 1 else ""
+        blocks.append(f"- {goal} → {' → '.join(tools)}{suffix}")
+    if not blocks:
+        return ""
+    return (
+        "[PROVEN RECIPES — multi-step tasks that actually succeeded on this "
+        "machine (outcome-verified, unlike web guidance). Reuse the flow when "
+        "the goal is similar; adapt it, don't blindly repeat it.]\n"
+        + "\n".join(blocks) + "\n"
+    )
+
+
+# ── startup consolidation ("sleep" pass) ─────────────────────────────────────
+
+def consolidate_learned() -> dict:
+    """Deterministic cleanup of learned_procedures at startup.
+
+    Enforces caps, physically drops retired (3-strike) and stale never-tried
+    issues, and dedupes identical guidance — the periodic expiration the
+    consolidation research calls for, without an LLM call.
+    """
+    data = _load()
+    if not data:
+        return {"tools": 0, "dropped": 0}
+    today = datetime.now().date()
+    dropped = 0
+    changed = False
+    for tool in list(data):
+        entry = data[tool]
+        if not isinstance(entry, dict):
+            del data[tool]
+            changed = True
+            continue
+        issues = entry.get("issues")
+        if not isinstance(issues, list):
+            issues = []
+        kept = []
+        seen: set[str] = set()
+        for issue in issues:
+            if not isinstance(issue, dict):
+                dropped += 1
+                changed = True
+                continue
+            guidance = str(issue.get("guidance", "")).strip()
+            if not guidance or guidance in seen:
+                dropped += 1
+                changed = True
+                continue
+            seen.add(guidance)
+            confirmed = int(issue.get("confirmed", 0))
+            missed = int(issue.get("missed", 0))
+            applied = int(issue.get("applied", 0))
+            try:
+                age = (today - datetime.strptime(
+                    str(issue.get("updated", "")), "%Y-%m-%d").date()).days
+            except ValueError:
+                age = 0
+            if missed >= _STRIKE_LIMIT and confirmed == 0 and age > 30:
+                dropped += 1
+                changed = True
+                continue
+            if applied == 0 and confirmed == 0 and age > 180:
+                dropped += 1
+                changed = True
+                continue
+            kept.append(issue)
+        if not kept:
+            del data[tool]
+            changed = True
+            continue
+        if len(kept) > ISSUES_PER_TOOL:
+            dropped += len(kept) - ISSUES_PER_TOOL
+            kept = kept[:ISSUES_PER_TOOL]
+            changed = True
+        entry["issues"] = kept
+    if len(data) > MAX_ENTRIES:
+        newest = sorted(data, key=lambda t: str(data[t].get("updated", "")),
+                        reverse=True)
+        for stale in newest[MAX_ENTRIES:]:
+            del data[stale]
+            changed = True
+    if changed:
+        try:
+            _save(data)
+        except Exception as exc:  # noqa: BLE001
+            print(f"[Learn] Consolidation save failed: {exc}")
+    return {"tools": len(data), "dropped": dropped}
+
+
+# ── human-readable digest (/learned command) ─────────────────────────────────
+
+def summarize_learned() -> str:
+    """Spoken/text digest of what has been learned (transparency command)."""
+    data = _load()
+    fixes = proven = retired = 0
+    proven_rows: list[str] = []
+    for tool, entry in data.items():
+        if not isinstance(entry, dict):
+            continue
+        for issue in entry.get("issues") or []:
+            if not isinstance(issue, dict):
+                continue
+            if not _safe_guidance(str(issue.get("guidance", ""))):
+                continue
+            fixes += 1
+            confirmed = int(issue.get("confirmed", 0))
+            missed = int(issue.get("missed", 0))
+            if confirmed >= _CONFIRM_PROVEN:
+                proven += 1
+                if len(proven_rows) < 3:
+                    guidance = _safe_guidance(str(issue.get("guidance", "")))
+                    proven_rows.append(f"{tool}: {guidance[:70]}")
+            elif missed >= _STRIKE_LIMIT and confirmed == 0:
+                retired += 1
+    recipes = _load_json(RECIPE_PATH).get("recipes")
+    recipe_n = len(recipes) if isinstance(recipes, list) else 0
+    if fixes == 0 and recipe_n == 0:
+        return ("I haven't learned any fixes yet. I research one whenever a "
+                "tool fails, then verify it by retrying.")
+    lines = [f"I know {fixes} learned fix{'es' if fixes != 1 else ''}"
+             + (f", {proven} proven" if proven else "")
+             + (f", {retired} retired" if retired else "")
+             + (f", and {recipe_n} proven task recipes." if recipe_n else ".")]
+    for row in proven_rows:
+        lines.append(f"Proven — {row}.")
+    return " ".join(lines)
+
+
+# ── dashboard curation API ───────────────────────────────────────────────────
+
+def learned_entries() -> list[dict]:
+    """Flat list of learnable fixes for the dashboard curation panel."""
+    data = _load()
+    out: list[dict] = []
+    for tool, entry in data.items():
+        if not isinstance(entry, dict):
+            continue
+        issues = entry.get("issues")
+        if not isinstance(issues, list):
+            continue
+        for i, issue in enumerate(issues):
+            if not isinstance(issue, dict):
+                continue
+            guidance = _safe_guidance(str(issue.get("guidance", "")))
+            if not guidance:
+                continue
+            confirmed = int(issue.get("confirmed", 0))
+            missed = int(issue.get("missed", 0))
+            out.append({
+                "tool": tool,
+                "index": i,
+                "guidance": guidance[:300],
+                "confirmed": confirmed,
+                "missed": missed,
+                "proven": confirmed >= _CONFIRM_PROVEN,
+                "retired": missed >= _STRIKE_LIMIT and confirmed == 0,
+                "updated": str(issue.get("updated", "")),
+            })
+    return out
+
+
+def delete_learned_entry(tool: str, index: int) -> bool:
+    """Remove one fix (human override — the curation quality gate)."""
+    data = _load()
+    entry = data.get(tool)
+    issues = entry.get("issues") if isinstance(entry, dict) else None
+    if not isinstance(issues, list) or not (0 <= index < len(issues)):
+        return False
+    del issues[index]
+    if not issues:
+        del data[tool]
+    try:
+        _save(data)
+    except Exception as exc:  # noqa: BLE001
+        print(f"[Learn] Could not delete entry: {exc}")
+        return False
+    return True

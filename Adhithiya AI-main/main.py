@@ -67,10 +67,11 @@ from memory.memory_manager import (
 )
 from memory.adaptive_learning import (
     learn_from_user_text, record_tool_outcome, format_learning_for_prompt,
+    format_tool_stats_for_prompt,
 )
 from memory.self_learning import (
     learn_from_failure, format_learned_for_prompt, attach_learned_fix,
-    note_execution_outcome,
+    note_execution_outcome, format_recipes_for_prompt, summarize_learned,
 )
 
 from actions.file_processor import file_processor
@@ -958,6 +959,16 @@ class AdhithiyaAssistant:
         # command is handled locally, so existing chat behavior is unchanged.
         stripped = text.strip()
         lowered = stripped.lower()
+        if lowered in {"/learned", "/fixes", "/recipes"}:
+            # Transparency: recite what the learning layer has verified.
+            self.ui.write_log(f"You: {stripped}")
+            try:
+                digest = summarize_learned()
+            except Exception as e:  # noqa: BLE001
+                digest = f"Could not read learned fixes: {e}"
+            self.ui.write_log(f"[Learned] {digest}")
+            self.speak(digest)
+            return
         if lowered in {"/agent status", "/agent reset"} or lowered.startswith("/agent plan "):
             self.ui.write_log(f"You: {stripped}")
             if lowered == "/agent status":
@@ -1096,6 +1107,8 @@ class AdhithiyaAssistant:
         mem_str    = format_memory_for_prompt(memory)[:1200]
         learning_str = format_learning_for_prompt(memory)[:800]
         learned_str  = format_learned_for_prompt()[:800]
+        tool_stats_str = format_tool_stats_for_prompt(memory)[:300]
+        recipes_str = format_recipes_for_prompt()[:400]
         sys_prompt = _load_system_prompt()
 
         now      = datetime.now()
@@ -1146,6 +1159,10 @@ class AdhithiyaAssistant:
             parts.append(mem_str)
         if learning_str:
             parts.append(learning_str)
+        if tool_stats_str:
+            parts.append(tool_stats_str)
+        if recipes_str:
+            parts.append(recipes_str)
         if learned_str:
             parts.append(learned_str)
         parts.append(sys_prompt)
@@ -2331,6 +2348,16 @@ def main():
     def runner():
         ui.wait_for_api_key()
         assistant = AdhithiyaAssistant(ui)
+        try:
+            # Startup "sleep" pass — prune retired/stale learned fixes
+            # in the background of an already-daemon thread.
+            from memory.self_learning import consolidate_learned
+            stats = consolidate_learned()
+            if stats.get("dropped"):
+                print(f"[Learn] Consolidation dropped {stats['dropped']} "
+                      f"stale entries ({stats['tools']} tools kept).")
+        except Exception:
+            pass
         try:
             from core.llm import provider, _ollama_health, gateway_health, prewarm_local
             if provider() in ("local", "builtin"):

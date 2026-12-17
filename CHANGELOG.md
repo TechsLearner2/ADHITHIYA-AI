@@ -3,6 +3,32 @@
 This repository has no tagged or published releases yet. Keep changes under
 **Unreleased** until the first release version is chosen and published.
 
+## Learning v3 — stats, recipes, consolidation, curation (2026-12-08)
+
+- **Tool reliability in the prompt** — `format_tool_stats_for_prompt`
+  (memory/adaptive_learning.py) finally surfaces the `tool_*` counters that
+  were being collected but silently skipped: tools with ≥3 runs and a <70%
+  success rate are flagged so the model warns the user instead of failing
+  repeatedly.
+- **Proven success recipes (Voyager-style)** — a clean autonomous run that
+  used ≥2 distinct tools commits its flow to `memory/success_recipes.json`
+  (`save_recipe`, support-counted near-dup merge, cap 30); recent recipes are
+  injected into both the task-runner and main prompts as
+  `[PROVEN RECIPES …]` — outcome-verified, explicitly contrasted with
+  untrusted web guidance.
+- **Startup consolidation** — `consolidate_learned()` runs once in the
+  background runner thread: physically drops 3-strike-retired fixes older
+  than 30 days, never-tried entries older than 180 days, duplicate guidance,
+  and enforces the per-tool/global caps (deterministic, no LLM call).
+- **Dashboard curation (human-in-the-loop)** — `GET/DELETE /api/learned`
+  (401 without a valid token) plus a 🧠 header panel in the web UI listing
+  every fix with PROVEN/retired/unverified badges and a per-fix delete —
+  overrides the auto-retry lifecycle by design.
+- **`/learned` command** — `/learned` (aliases `/fixes`, `/recipes`) speaks
+  a digest: fix counts, proven/retired breakdown, top proven fixes, recipe
+  count (transparency without prompting the model).
+- Tests: +15 (`test_learned_v3.py`, `test_dashboard_learned.py`) → 250 pass.
+
 ## Unreleased
 
 ### Python runtime

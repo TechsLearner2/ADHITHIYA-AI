@@ -766,6 +766,25 @@ class DashboardServer:
             self._device_sessions.clear()
             return JSONResponse({"ok": True, "revoked": count})
 
+        # ── Learned-fix curation (human-in-the-loop quality gate) ────────────
+        @app.get("/api/learned")
+        async def learned_list(req: Request):
+            if not _auth(req):
+                return JSONResponse({"error": "Unauthorized"}, status_code=401)
+            from memory.self_learning import learned_entries
+            return JSONResponse({"entries": await asyncio.to_thread(
+                learned_entries)})
+
+        @app.delete("/api/learned/{tool}/{index}")
+        async def learned_delete(tool: str, index: int, req: Request):
+            if not _auth(req):
+                return JSONResponse({"error": "Unauthorized"}, status_code=401)
+            from memory.self_learning import delete_learned_entry
+            ok = await asyncio.to_thread(delete_learned_entry, tool, index)
+            if not ok:
+                return JSONResponse({"error": "Not found"}, status_code=404)
+            return JSONResponse({"ok": True})
+
         @app.post("/api/command")
         async def command(req: Request):
             if not _auth(req):
