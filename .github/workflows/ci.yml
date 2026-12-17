@@ -28,7 +28,7 @@ jobs:
           echo "✔ all $(find . -name '*.py' | wc -l | tr -d ' ') modules compile"
 
   lint:
-    name: Ruff (critical errors: syntax, undefined names)
+    name: "Ruff (critical errors: syntax, undefined names)"
     runs-on: ubuntu-latest
     defaults:
       run:
