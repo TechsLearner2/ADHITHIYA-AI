@@ -137,6 +137,17 @@ jobs:
           path: "Adhithiya AI-main/smoke-out.txt"
           if-no-files-found: error
           retention-days: 7
+      - name: Surface failure details as annotations
+        if: failure()
+        shell: bash
+        run: |
+          if [ -f "Adhithiya AI-main/smoke-out.txt" ]; then
+            grep -E "STEP |FAILED|Error|failed:|final URL|pageerror|console\.|did not start|GET /|HTTP/" \
+              "Adhithiya AI-main/smoke-out.txt" | head -60 | \
+              while IFS= read -r line; do echo "::error::$line"; done
+          else
+            echo "::error::smoke-out.txt missing — pytest never ran"
+          fi
 
   tests-windows:
     # The learning/auto-repair paths (cmd /c dispatch, PowerShell helpers)

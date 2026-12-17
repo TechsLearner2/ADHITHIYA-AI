@@ -54,8 +54,10 @@ def dashboard_url():
     app = DashboardServer._build_app(server)
 
     port = _free_port()
+    # access logs (info) land in the tee'd CI output → annotations show
+    # exactly which requests the browser made and which never arrived
     cfg = uvicorn.Config(app, host="127.0.0.1", port=port,
-                         log_level="warning")
+                         log_level="info")
     srv = uvicorn.Server(cfg)
     thread = threading.Thread(target=srv.run, daemon=True)
     thread.start()
@@ -84,6 +86,13 @@ def test_page_loads_and_learn_panel_opens(dashboard_url):
         page.on("console", lambda m: js_problems.append(
             f"console.{m.type}: {m.text}") if m.type == "error" else None)
 
+        import time as _time
+        t0 = _time.monotonic()
+
+        def _step(name: str) -> None:
+            print(f"STEP {name} +{_time.monotonic() - t0:.1f}s",
+                  flush=True)
+
         def _dump(step: str, exc: BaseException) -> None:
             detail = "\n".join(js_problems[:20]) or "(none)"
             pytest.fail(
@@ -97,21 +106,29 @@ def test_page_loads_and_learn_panel_opens(dashboard_url):
                 f"sessionStorage.setItem('adhithiya_token',"
                 f" '{SMOKE_TOKEN}');"
                 "sessionStorage.setItem('adhithiya_key', 'smoke-key');")
-            page.goto(dashboard_url + "/", wait_until="domcontentloaded")
+            _step("launch done")
+            page.goto(dashboard_url + "/", wait_until="domcontentloaded",
+                      timeout=20000)
+            _step("goto done")
 
             # the assistant chrome renders (composer + status pill)
             page.wait_for_selector("#inp", timeout=15000)
+            _step("inp visible")
             page.wait_for_selector("#pill", timeout=5000)
+            _step("pill visible")
 
             # open the 🧠 learned panel and wait for its list to actually
             # fill (status line, entries, or the empty-state text)
-            page.click("#learn-btn")
+            page.click("#learn-btn", timeout=5000)
+            _step("clicked learn-btn")
             page.wait_for_selector("#learn-ov", timeout=5000)
+            _step("overlay open")
             page.wait_for_selector("#learn-list", timeout=5000)
             page.wait_for_function(
                 "() => { const el = document.getElementById('learn-list');"
                 " return el && el.textContent.trim().length > 0; }",
                 timeout=10000)
+            _step("list filled")
         except Exception as exc:      # noqa: BLE001
             _dump("ui step", exc)
         hard_errors = [p for p in js_problems if p.startswith("pageerror")]
