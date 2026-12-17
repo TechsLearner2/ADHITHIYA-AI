@@ -70,15 +70,17 @@ def test_windows_task_xml_escapes_paths(tmp_path, monkeypatch):
         return SimpleNamespace(returncode=0, stderr="", stdout="")
 
     monkeypatch.setattr(reminder.subprocess, "run", fake_run)
-    weird_dir = tmp_path / "A & B <tests>"
+    # Windows forbids "<>" in file names, so the XML-hostile characters live
+    # in the (never executed) command string instead of the directory name.
+    weird_dir = tmp_path / "A & B tests"
     weird_dir.mkdir()
-    cmd = [r"C:\Py & Tools\pythonw.exe", str(weird_dir / "job.py")]
+    cmd = [r"C:\Py & Tools\<tests>\pythonw.exe", str(weird_dir / "job.py")]
     job = reminder._schedule_windows(
         reminder.datetime(2026, 1, 1, 12, 0),
         "ADHITHIYAReminder_20260101_120000", cmd, weird_dir / "job.py")
     assert job == "ADHITHIYAReminder_20260101_120000"
     xml = captured["xml"]
-    assert "<Command>C:\\Py &amp; Tools\\pythonw.exe</Command>" in xml
+    assert "<Command>C:\\Py &amp; Tools\\&lt;tests&gt;\\pythonw.exe</Command>" in xml
     assert "&amp;" in xml and "&lt;tests&gt;" in xml
     import xml.etree.ElementTree as ET
     ET.fromstring(xml)   # raises if the escaping is wrong
