@@ -74,8 +74,21 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: pytest-output-ubuntu-${{ matrix.python-version }}
-          path: pytest-out.txt
+          # upload-artifact resolves from the repo root — the job's
+          # working-directory does NOT apply to `uses:` steps
+          path: Adhithiya AI-main/pytest-out.txt
           if-no-files-found: error
+      - name: Surface test failures as annotations
+        if: failure()
+        shell: bash
+        run: |
+          if [ -f "Adhithiya AI-main/pytest-out.txt" ]; then
+            grep -E "FAILED|ERROR|error:|assert|Error" \
+              "Adhithiya AI-main/pytest-out.txt" | head -40 | \
+              while IFS= read -r line; do echo "::error::$line"; done
+          else
+            echo "::error::pytest-out.txt missing — pytest never produced output"
+          fi
 
   audit:
     name: Dependency audit (pip-audit)
