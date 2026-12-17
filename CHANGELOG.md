@@ -3,6 +3,24 @@
 This repository has no tagged or published releases yet. Keep changes under
 **Unreleased** until the first release version is chosen and published.
 
+## Testing & DX — real chat e2e, coverage in CI, pre-commit hook (2026-12-08)
+
+- **Chat-ladder end-to-end test** (`tests/test_chat_e2e.py`) — a local
+  fake OpenAI-compatible HTTP server plays the gateway: model `m1` returns
+  HTTP 404 `model_not_found`, `m2` answers normally. The test drives the
+  REAL stack (`llm.chat()` → OpenAI SDK → HTTP) and asserts the ladder
+  hits m1, falls back to m2, and returns its text; a second test proves an
+  unreachable gateway raises the friendly "Couldn't reach the gateway"
+  RuntimeError instead of a raw stack trace.
+- **Coverage in CI** — the ubuntu test job now installs `pytest-cov` and
+  prints a `term-missing` report. Report-only by design (no fail-under
+  gate — a threshold would incentivise meaningless tests).
+- **Pre-commit hook** (`.githooks/pre-commit`) — ruff critical rules
+  (E9/F63/F7/F82) + `py_compile` on exactly the staged .py files; spaces
+  in "Adhithiya AI-main/" handled. Enable once per clone with
+  `git config core.hooksPath .githooks` (already enabled in this sandbox).
+- Tests: +2 → 282 pass.
+
 ## Security — console redaction + configurable dashboard bind (2026-12-08)
 
 - **Credential redaction on every console print** — the tool-call echo
