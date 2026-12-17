@@ -31,6 +31,27 @@ def test_release_workflow_is_tag_gated_with_write_permission():
     assert any("gh release" in str(s.get("run", "")) for s in steps)
 
 
+def test_dependabot_covers_pip_and_actions():
+    dep = Path(__file__).resolve().parent.parent.parent / \
+        ".github" / "dependabot.yml"
+    data = yaml.safe_load(dep.read_text(encoding="utf-8"))
+    assert data["version"] == 2
+    ecos = {u["package-ecosystem"]: u["directory"] for u in data["updates"]}
+    assert ecos["pip"] == "/Adhithiya AI-main"
+    assert ecos["github-actions"] == "/"
+    for u in data["updates"]:
+        assert u["schedule"]["interval"] == "weekly"
+
+
+def test_ci_has_audit_and_secrets_jobs():
+    data = yaml.safe_load((ROOT / "ci.yml").read_text(encoding="utf-8"))
+    assert data["jobs"]["audit"]["continue-on-error"] is True
+    assert "pip_audit" in " ".join(
+        str(s.get("run", "")) for s in data["jobs"]["audit"]["steps"])
+    assert any("scan_secrets" in str(s.get("run", ""))
+               for s in data["jobs"]["secrets"]["steps"])
+
+
 def test_ci_has_windows_and_coverage():
     data = yaml.safe_load((ROOT / "ci.yml").read_text(encoding="utf-8"))
     assert "tests-windows" in data["jobs"]

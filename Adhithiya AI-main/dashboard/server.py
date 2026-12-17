@@ -895,6 +895,31 @@ class DashboardServer:
                 "note": "Restart ADHITHIYA to apply config changes.",
             })
 
+        @app.middleware("http")
+        async def _security_headers(request: Request, call_next):
+            """CSP + clickjacking/content-type hardening for every response.
+
+            app.html uses inline onclick handlers (script-src needs
+            'unsafe-inline') and may load CryptoJS from jsdelivr (the CDN
+            fallback path), so both are allow-listed explicitly; everything
+            else stays same-origin. frame-ancestors 'none' blocks embedding.
+            """
+            response = await call_next(request)
+            response.headers.setdefault(
+                "Content-Security-Policy",
+                "default-src 'self'; "
+                "script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
+                "style-src 'self' 'unsafe-inline'; "
+                "img-src 'self' data:; font-src 'self' data:; "
+                "connect-src 'self' ws: wss:; "
+                "frame-ancestors 'none'; base-uri 'self'; "
+                "form-action 'self'; object-src 'none'",
+            )
+            response.headers.setdefault("X-Content-Type-Options", "nosniff")
+            response.headers.setdefault("X-Frame-Options", "DENY")
+            response.headers.setdefault("Referrer-Policy", "no-referrer")
+            return response
+
         @app.get("/api/health")
         async def health(req: Request):
             """Lightweight status for the 🧠 panel (no network calls)."""

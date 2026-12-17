@@ -77,6 +77,37 @@ jobs:
           path: pytest-out.txt
           if-no-files-found: error
 
+  audit:
+    name: Dependency audit (pip-audit)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # Report-only for now: the local audit already flags soupsieve 2.10
+    # (CVE-2026-126190/126191/126193, fixed in 3.0.2) as a transitive dep,
+    # so a hard-fail job would just be permanently red until a bump is
+    # coordinated. Flip continue-on-error off once requirements are clean.
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - name: Install pip-audit
+        run: python -m pip install --quiet pip-audit
+      - name: Audit requirements.txt
+        run: python -m pip_audit -r "Adhithiya AI-main/requirements.txt"
+
+  secrets:
+    name: Secret scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - name: Scan tracked files for credential-shaped strings
+        run: python scripts/scan_secrets.py
+
   tests-windows:
     # The learning/auto-repair paths (cmd /c dispatch, PowerShell helpers)
     # are Windows-specific and were never exercised in CI — run the suite on

@@ -3,6 +3,31 @@
 This repository has no tagged or published releases yet. Keep changes under
 **Unreleased** until the first release version is chosen and published.
 
+## Tier 3 — dependency audit, secret scanning, CSP, dependabot (2026-12-17)
+
+- **pip-audit CI job** (run locally first, as always): the audit found
+  **3 known vulns in soupsieve 2.10** (CVE-2026-126190/126191/126193,
+  fixed in 3.0.2/4.0.0) as a beautifulsoup4 transitive dep — so the CI job
+  ships **report-only** (`continue-on-error: true`) with a comment
+  explaining exactly when to flip it to blocking. Command:
+  `pip_audit -r "Adhithiya AI-main/requirements.txt"`.
+- **Secret scanning** (`scripts/scan_secrets.py`): scans all git-tracked
+  text files for AWS/GitHub/Slack/OpenAI/Groq token shapes, private-key
+  blocks, and quoted generic secrets; ±3-line allow-list window spares
+  redaction-test fixtures and `sk-test…`/`fake`/`example` placeholders.
+  Verified both ways: repo clean (123 files) AND a planted
+  `api_key = "…"` is caught. Wired as a blocking CI job.
+- **CSP + security headers** on every dashboard response: `default-src
+  'self'`, `script-src` allow-listing `'unsafe-inline'` (the panel's
+  inline onclick handlers) and cdn.jsdelivr.net (CryptoJS fallback),
+  `frame-ancestors 'none'` + `X-Frame-Options: DENY`,
+  `base-uri/form-action 'self'`, `object-src 'none'`, `nosniff`,
+  `Referrer-Policy: no-referrer`.
+- **Dependabot** (`.github/dependabot.yml`): weekly PRs for pip
+  (`/Adhithiya AI-main`) and github-actions (`/`).
+- Tests: +9 → 323 pass (CSP headers, scanner catch/spare/repo-clean,
+  workflow+dependabot guards), ruff clean.
+
 ## Tier 2 — rotating logs, /api/health, crash guard, release automation (2026-12-17)
 
 - **Structured logging with rotation** (`core/log.py`): `log()`/`log_error()`
