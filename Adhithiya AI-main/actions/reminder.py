@@ -295,7 +295,7 @@ def _schedule_windows(target_dt: datetime, task_name: str,
     result = subprocess.run(
         ["schtasks", "/Create", "/TN", task_name, "/XML", str(xml_path), "/F"],
         capture_output=True, text=True, **_CNW,
-    )
+    timeout=30 )
 
     try:
         xml_path.unlink(missing_ok=True)
@@ -351,7 +351,7 @@ def _schedule_mac(target_dt: datetime, task_name: str,
     result = subprocess.run(
         ["launchctl", "load", str(plist_path)],
         capture_output=True, text=True,
-    )
+    timeout=30 )
 
     if result.returncode != 0:
         plist_path.unlink(missing_ok=True)
@@ -377,7 +377,7 @@ def _schedule_linux(target_dt: datetime, task_name: str,
                 *cmd,
             ],
             capture_output=True, text=True,
-        )
+        timeout=30 )
         if result.returncode == 0:
             return task_name
         print(f"[Reminder] ⚠️ systemd-run failed: {result.stderr.strip()}, trying 'at'")
@@ -388,7 +388,7 @@ def _schedule_linux(target_dt: datetime, task_name: str,
         result  = subprocess.run(
             ["at", at_time],
             input=cmd_str, capture_output=True, text=True,
-        )
+        timeout=30 )
         if result.returncode == 0:
             return task_name
         print(f"[Reminder] ❌ at: {result.stderr.strip()}")

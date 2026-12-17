@@ -649,7 +649,7 @@ def build_engine(progress=None, tag: str | None = None) -> str:
          # Compile tuned for THIS machine's CPU (AVX2 etc.) instead of the
          # generic baseline — noticeably faster on an older Intel Mac.
          "-DLLAMA_NATIVE=ON"],
-        capture_output=True, text=True)
+        capture_output=True, text=True, timeout=1800 )
     if cfg.returncode != 0:
         raise RuntimeError("cmake configure failed:\n"
                            + (cfg.stdout + cfg.stderr)[-1500:])
@@ -659,7 +659,7 @@ def build_engine(progress=None, tag: str | None = None) -> str:
     bld = subprocess.run(
         [cmake, "--build", str(bdir), "--config", "Release",
          "--target", "llama-server", "-j", n],
-        capture_output=True, text=True)
+        capture_output=True, text=True, timeout=1800 )
     if bld.returncode != 0:
         raise RuntimeError(
             "Engine build failed. On an old macOS/Xcode the newest sources "

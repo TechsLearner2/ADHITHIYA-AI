@@ -45,8 +45,17 @@ def _atomic_save(data: dict) -> None:
     file or the complete new one, never a truncated mix.
     """
     import os
+    import shutil
 
     ensure_config_dir()
+    # Keep the previous file as .bak BEFORE replacing it — the backup is the
+    # crash-recovery source if the new write is ever corrupted.
+    if CONFIG_FILE.exists():
+        try:
+            shutil.copy2(CONFIG_FILE,
+                         CONFIG_FILE.with_name(CONFIG_FILE.name + ".bak"))
+        except OSError:
+            pass
     tmp = CONFIG_FILE.with_name(CONFIG_FILE.name + ".tmp")
     tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
     try:
@@ -150,6 +159,14 @@ def save_api_keys(api_key: str, provider: str | None = None, *,
 def _read_json(path: Path) -> dict:
     try:
         return json.loads(path.read_text(encoding="utf-8"))
+    except Exception:
+        pass
+    # Primary missing or corrupt (e.g. crash mid-write from an old build) —
+    # fall back to the last-known-good backup written on every save.
+    bak = path.with_name(path.name + ".bak")
+    try:
+        data = json.loads(bak.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
     except Exception:
         return {}
 

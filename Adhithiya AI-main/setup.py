@@ -4,10 +4,10 @@ import platform
 from pathlib import Path
 
 print("Installing requirements...")
-subprocess.run([sys.executable, "-m", "pip", "install", "-r", "requirements.txt"], check=True)
+subprocess.run([sys.executable, "-m", "pip", "install", "-r", "requirements.txt"], check=True, timeout=30 )
 
 print("Installing Playwright browsers...")
-subprocess.run([sys.executable, "-m", "playwright", "install"], check=True)
+subprocess.run([sys.executable, "-m", "playwright", "install"], check=True, timeout=30 )
 
 if platform.system() == "Windows":
     try:

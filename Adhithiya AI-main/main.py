@@ -1073,9 +1073,47 @@ class AdhithiyaAssistant:
         self.ui.write_log(f"ERR: {tool_name} — {short}")
         self.speak(f"Sir, {tool_name} encountered an error. {short}")
 
+    @staticmethod
+    def _prompt_static_sig() -> tuple:
+        """mtime signature of every file the static prompt half depends on."""
+        from memory.memory_manager import MEMORY_PATH
+        from memory.self_learning import LEARNED_PATH
+        sig = []
+        for _p in (API_CONFIG_PATH, PROMPT_PATH, MEMORY_PATH, LEARNED_PATH):
+            try:
+                sig.append(_p.stat().st_mtime_ns)
+            except OSError:
+                sig.append(0)
+        return tuple(sig)
+
     def _build_system_prompt(self) -> str:
         from datetime import datetime
 
+        # Time context is the only part that changes every turn — keep it
+        # fresh and cheap.
+        now = datetime.now()
+        time_str = now.strftime("%A, %B %d, %Y — %I:%M %p")
+        time_ctx = (
+            f"[CURRENT DATE & TIME]\n"
+            f"Right now it is: {time_str}\n"
+            f"Use this to calculate exact times for reminders.\n\n"
+        )
+
+        # Everything else depends only on files on disk (config, prompt,
+        # memory, learned fixes). Build once and reuse until an mtime moves —
+        # this method runs on EVERY chat turn, right before the API call.
+        sig = self._prompt_static_sig()
+        if getattr(self, "_sys_static_sig", None) != sig:
+            self._sys_static_cache = self._build_static_prompt_parts()
+            self._sys_static_sig = sig
+        return "\n".join([time_ctx] + list(self._sys_static_cache))
+
+    def _build_static_prompt_parts(self) -> list[str]:
+        """Static half of the system prompt (config/memory/learned/prompt).
+
+        Refreshes the side-effect attributes callers rely on: _asst_name,
+        _prebuffer_ms, _output_blocksize, _owner_name.
+        """
         # Load customization from config
         try:
             _cfg = json.loads(open(API_CONFIG_PATH, encoding="utf-8").read())
@@ -1110,14 +1148,6 @@ class AdhithiyaAssistant:
         tool_stats_str = format_tool_stats_for_prompt(memory)[:300]
         recipes_str = format_recipes_for_prompt()[:400]
         sys_prompt = _load_system_prompt()
-
-        now      = datetime.now()
-        time_str = now.strftime("%A, %B %d, %Y — %I:%M %p")
-        time_ctx = (
-            f"[CURRENT DATE & TIME]\n"
-            f"Right now it is: {time_str}\n"
-            f"Use this to calculate exact times for reminders.\n\n"
-        )
 
         # Identity injection — overrides any hardcoded name in prompt.txt
         self._owner_name = _user_name
@@ -1154,7 +1184,7 @@ class AdhithiyaAssistant:
             "or an unrelated 'yes' as confirmation.\n\n"
         )
 
-        parts = [time_ctx, identity_ctx, nature_ctx]
+        parts = [identity_ctx, nature_ctx]
         if mem_str:
             parts.append(mem_str)
         if learning_str:
@@ -1166,7 +1196,7 @@ class AdhithiyaAssistant:
         if learned_str:
             parts.append(learned_str)
         parts.append(sys_prompt)
-        return "\n".join(parts)
+        return parts
 
     def _openai_tools(self) -> list[dict]:
         """All tool declarations (core + plugins) in OpenAI function format."""
@@ -1180,6 +1210,21 @@ class AdhithiyaAssistant:
 
         print(f"[ADHITHIYA] 🔧 {name}  {args}")
         self.ui.set_state("THINKING")
+
+        # Circuit breaker: 3 quick failures → cooldown. Block BEFORE dispatch
+        # (no grading side effects — nothing was actually attempted).
+        from core.circuit import should_block as _circuit_open
+        if _circuit_open(name):
+            hint = attach_learned_fix(name, "").strip()
+            if not hint:
+                hint = (f"{name} failed 3 times in a row — research the "
+                        "cause before calling it again.")
+            blocked = (f"⚠️ {name} is cooling down after repeated failures "
+                       f"— {hint}")
+            if not self.ui.muted:
+                self.ui.set_state("LISTENING")
+            print(f"[ADHITHIYA] 📤 {name} → {str(blocked)[:80]}")
+            return _FR(id=fc.id, name=name, response={"result": blocked})
 
         if name == "save_memory":
             category = args.get("category", "notes")
@@ -1414,9 +1459,23 @@ class AdhithiyaAssistant:
             self.speak_error(name, e)
             record_tool_outcome(name, False)
             self._maybe_learn(name, args, e)
+            try:
+                from core.circuit import record_failure as _cb_fail
+                _cb_fail(name)
+            except Exception:
+                pass
         else:
             ok = not is_tool_failure(result)
             record_tool_outcome(name, ok)
+            try:
+                from core.circuit import record_failure as _cb_fail
+                from core.circuit import record_success as _cb_ok
+                if ok:
+                    _cb_ok(name)
+                else:
+                    _cb_fail(name)
+            except Exception:
+                pass
             if not ok and is_learnable_failure(result):
                 self._maybe_learn(name, args, result)
 

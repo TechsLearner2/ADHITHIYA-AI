@@ -3,6 +3,34 @@
 This repository has no tagged or published releases yet. Keep changes under
 **Unreleased** until the first release version is chosen and published.
 
+## Reliability — circuit breaker, subprocess timeouts, prompt cache, Windows CI (2026-12-08)
+
+- **Per-tool circuit breaker** (`core/circuit.py`) — 3 failures within a
+  60 s streak open the circuit for 120 s: `_execute_tool` blocks the call
+  before dispatch with a friendly cooling-down message (plus the attached
+  learned fix). Half-open after the cooldown lets exactly one probe through;
+  any success closes the circuit. Stops a flaky tool from death-spiralling
+  inside one turn.
+- **Subprocess timeouts everywhere** — AST splice
+  (`add_subprocess_timeouts` in core/dev_agent.py) added `timeout=` to **78**
+  `subprocess.run/check_output/check_call/call` sites that had none
+  (budgets: builtin_brain 1800 s, file_processor/game_updater 600 s,
+  llm 60 s, default 30 s; `Popen` intentionally untouched). A repo-guard
+  test fails if a NEW unprotected call ever appears, and an idempotency
+  test proves the pass is stable.
+- **Prompt caching** — `_build_system_prompt` now splits the always-fresh
+  time context from the static half (config/memory/learned/prompt/identity),
+  which is built once and reused until one of the four source files' mtimes
+  moves (`_prompt_static_sig`). The method runs before EVERY API call, so
+  this removes most of that per-turn rebuild cost.
+- **Config crash-recovery** — `api_keys.json` now keeps a `.bak` of the
+  previous file on every save; reads fall back to `.bak` when the primary is
+  corrupt or missing (keys survive a mid-write crash).
+- **Windows CI job** — new `tests-windows` job (`windows-latest`) runs the
+  suite where the `cmd /c`/PowerShell learning paths actually execute.
+- Tests: +20 (`test_circuit`, `test_subprocess_timeouts`,
+  `test_config_backup`, `test_prompt_cache`) → 272 pass.
+
 ## Learning v3 — stats, recipes, consolidation, curation (2026-12-08)
 
 - **Tool reliability in the prompt** — `format_tool_stats_for_prompt`

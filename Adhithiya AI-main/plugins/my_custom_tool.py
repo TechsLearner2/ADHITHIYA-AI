@@ -99,7 +99,7 @@ def run(action, volume_level=None, setting_pane=None):
             volume = _volume(volume_level)
             if volume is None:
                 return "Please specify a volume level between 0 and 100."
-            subprocess.run(["osascript", "-e", f"set volume output volume {volume}"], check=True)
+            subprocess.run(["osascript", "-e", f"set volume output volume {volume}"], check=True, timeout=30 )
             return f"System volume set to {volume}%."
         if action == "open_setting_pane":
             pane = setting_pane.strip().lower() if isinstance(setting_pane, str) else ""
@@ -108,7 +108,7 @@ def run(action, volume_level=None, setting_pane=None):
                 return "Choose a settings pane: sound, displays, network, bluetooth, or security."
             subprocess.run(
                 ["open", f"/System/Library/PreferencePanes/{pane_file}"], check=True
-            )
+            , timeout=30 )
             return f"Opened the {pane} settings pane."
         return "Invalid action provided."
     except Exception as exc:

@@ -179,7 +179,7 @@ def set_wallpaper(image_path: str) -> str:
                 f'tell application "System Events" to tell every desktop to '
                 f'set picture to POSIX file "{path}"'
             )
-            subprocess.run(["osascript", "-e", script], capture_output=True)
+            subprocess.run(["osascript", "-e", script], capture_output=True, timeout=30 )
             return f"Wallpaper set: {path.name}"
 
         else:
@@ -190,11 +190,11 @@ def set_wallpaper(image_path: str) -> str:
                 subprocess.run([
                     "gsettings", "set", "org.gnome.desktop.background",
                     "picture-uri", uri
-                ], capture_output=True)
+                ], capture_output=True, timeout=30 )
                 subprocess.run([
                     "gsettings", "set", "org.gnome.desktop.background",
                     "picture-uri-dark", uri
-                ], capture_output=True)
+                ], capture_output=True, timeout=30 )
 
             elif "kde" in desktop_env:
                 # KDE Plasma
@@ -211,20 +211,20 @@ for (var i = 0; i < allDesktops.length; i++) {{
                     ["qdbus", "org.kde.plasmashell", "/PlasmaShell",
                      "org.kde.PlasmaShell.evaluateScript", script],
                     capture_output=True
-                )
+                , timeout=30 )
 
             elif "xfce" in desktop_env:
                 subprocess.run([
                     "xfconf-query", "-c", "xfce4-desktop",
                     "-p", "/backdrop/screen0/monitor0/workspace0/last-image",
                     "-s", str(path)
-                ], capture_output=True)
+                ], capture_output=True, timeout=30 )
 
             else:
                 result = subprocess.run(
                     ["feh", "--bg-scale", str(path)],
                     capture_output=True
-                )
+                , timeout=30 )
                 if result.returncode != 0:
                     return (
                         f"Could not set wallpaper automatically on {desktop_env}. "
@@ -271,7 +271,7 @@ def get_current_wallpaper() -> str:
             result = subprocess.run(
                 ["osascript", "-e", script],
                 capture_output=True, text=True
-            )
+            , timeout=30 )
             return f"Current wallpaper: {result.stdout.strip()}"
 
         else:
@@ -280,7 +280,7 @@ def get_current_wallpaper() -> str:
                 result = subprocess.run(
                     ["gsettings", "get", "org.gnome.desktop.background", "picture-uri"],
                     capture_output=True, text=True
-                )
+                , timeout=30 )
                 return f"Current wallpaper: {result.stdout.strip()}"
             return "Wallpaper path retrieval not supported for this desktop environment."
 
