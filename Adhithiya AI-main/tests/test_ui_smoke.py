@@ -78,23 +78,44 @@ def test_page_loads_and_learn_panel_opens(dashboard_url):
     with sync_playwright() as pw:
         browser = pw.chromium.launch()
         page = browser.new_page()
-        # same init as a logged-in device: token present before any JS runs
-        page.add_init_script(
-            f"sessionStorage.setItem('adhithiya_token', '{SMOKE_TOKEN}');"
-            "sessionStorage.setItem('adhithiya_key', 'smoke-key');")
-        page.goto(dashboard_url + "/", wait_until="domcontentloaded")
+        js_problems: list[str] = []
+        page.on("pageerror",
+                lambda e: js_problems.append(f"pageerror: {e}"))
+        page.on("console", lambda m: js_problems.append(
+            f"console.{m.type}: {m.text}") if m.type == "error" else None)
 
-        # the assistant chrome renders (composer + status pill present)
-        page.wait_for_selector("#inp", timeout=15000)
-        page.wait_for_selector("#pill", timeout=5000)
+        def _dump(step: str, exc: BaseException) -> None:
+            detail = "\n".join(js_problems[:20]) or "(none)"
+            pytest.fail(
+                f"{step} failed: {exc}\n"
+                f"  final URL: {page.url}\n"
+                f"  JS/console problems:\n{detail}")
 
-        # open the 🧠 learned panel and wait for its list to actually
-        # fill (status line, entries, or the empty-state text)
-        page.click("#learn-btn")
-        page.wait_for_selector("#learn-ov", timeout=5000)
-        page.wait_for_selector("#learn-list", timeout=5000)
-        page.wait_for_function(
-            "() => { const el = document.getElementById('learn-list');"
-            " return el && el.textContent.trim().length > 0; }",
-            timeout=10000)
+        try:
+            # same init as a logged-in device: token before any JS runs
+            page.add_init_script(
+                f"sessionStorage.setItem('adhithiya_token',"
+                f" '{SMOKE_TOKEN}');"
+                "sessionStorage.setItem('adhithiya_key', 'smoke-key');")
+            page.goto(dashboard_url + "/", wait_until="domcontentloaded")
+
+            # the assistant chrome renders (composer + status pill)
+            page.wait_for_selector("#inp", timeout=15000)
+            page.wait_for_selector("#pill", timeout=5000)
+
+            # open the 🧠 learned panel and wait for its list to actually
+            # fill (status line, entries, or the empty-state text)
+            page.click("#learn-btn")
+            page.wait_for_selector("#learn-ov", timeout=5000)
+            page.wait_for_selector("#learn-list", timeout=5000)
+            page.wait_for_function(
+                "() => { const el = document.getElementById('learn-list');"
+                " return el && el.textContent.trim().length > 0; }",
+                timeout=10000)
+        except Exception as exc:      # noqa: BLE001
+            _dump("ui step", exc)
+        hard_errors = [p for p in js_problems if p.startswith("pageerror")]
+        if hard_errors:
+            pytest.fail("Uncaught page errors:\n" +
+                        "\n".join(hard_errors[:10]))
         browser.close()
