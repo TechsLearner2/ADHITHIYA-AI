@@ -23,6 +23,8 @@ import time
 from datetime import datetime
 from pathlib import Path
 
+from core.log import log
+
 try:
     from memory.config_manager import get_data_dir
     _DATA_DIR = get_data_dir()
@@ -58,6 +60,7 @@ else:
 PORT        = 8000
 MAX_UPLOAD_MB = 500
 _DASHBOARD_HOST_RE = re.compile(r"^[A-Za-z0-9.\-:_]+$")
+_STARTED_AT = time.time()
 
 
 def _dashboard_host() -> str:
@@ -234,7 +237,7 @@ def _ensure_network_access(port: int) -> None:
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)
             )
             if r.returncode == 0:
-                print(f"[Dashboard] Firewall configured for port {port}.")
+                log(f"[Dashboard] Firewall configured for port {port}.")
                 try:
                     os.unlink(bat_path)
                 except Exception:
@@ -261,13 +264,13 @@ def _ensure_network_access(port: int) -> None:
                 # ShellExecuteW returns immediately; bat finishes in ~1 second.
                 # Sleep briefly so the rules are in place before the first retry.
                 time.sleep(2)
-                print(f"[Dashboard] Network setup complete — port {port} is open.")
+                log(f"[Dashboard] Network setup complete — port {port} is open.")
                 print("[Dashboard] Refresh your phone browser to connect.")
             else:
                 print("[Dashboard] Setup was not allowed.")
                 print("[Dashboard] Phone connections may fail until ADHITHIYA is run as Administrator.")
         except Exception as e:
-            print(f"[Dashboard] Firewall setup error: {e}")
+            log(f"[Dashboard] Firewall setup error: {e}")
         finally:
             # Cleanup after the bat has had time to run
             def _cleanup(path: str) -> None:
@@ -336,7 +339,7 @@ def _ensure_crypto_js() -> None:
         urllib.request.urlretrieve(_CRYPTOJS_CDN, str(_CRYPTOJS_FILE))
         print("[Dashboard] CryptoJS cached — will serve locally from now on.")
     except Exception as e:
-        print(f"[Dashboard] CryptoJS download failed: {e}")
+        log(f"[Dashboard] CryptoJS download failed: {e}")
         print(f"[Dashboard] Encryption will fall back to CDN load on client.")
 
 
@@ -892,6 +895,34 @@ class DashboardServer:
                 "note": "Restart ADHITHIYA to apply config changes.",
             })
 
+        @app.get("/api/health")
+        async def health(req: Request):
+            """Lightweight status for the 🧠 panel (no network calls)."""
+            if not _auth(req):
+                return JSONResponse({"error": "Unauthorized"}, status_code=401)
+            try:
+                from core import llm
+                provider = str(llm.provider())
+                model = str(llm.chat_model())
+            except Exception as e:   # noqa: BLE001
+                provider, model = "error", str(e)[:80]
+            try:
+                from memory.self_learning import learned_entries
+                entries = await asyncio.to_thread(learned_entries)
+                learned = {
+                    "fixes": len(entries),
+                    "proven": sum(1 for e in entries if e.get("proven")),
+                }
+            except Exception:        # noqa: BLE001
+                learned = {"fixes": -1, "proven": -1}
+            return JSONResponse({
+                "ok": True,
+                "provider": provider,
+                "model": model,
+                "learned": learned,
+                "uptime_s": int(time.time() - _STARTED_AT),
+            })
+
         @app.post("/api/command")
         async def command(req: Request):
             if not _auth(req):
@@ -1078,7 +1109,7 @@ class DashboardServer:
             self.app, host=_dashboard_host(), port=PORT + 1, log_level="warning",
             ssl_keyfile=str(ssl_key), ssl_certfile=str(ssl_cert),
         )
-        print(f"[Dashboard] Manual entry:  {self._ip}:{PORT + 1}  (type in browser, accept cert once)")
+        log(f"[Dashboard] Manual entry:  {self._ip}:{PORT + 1}  (type in browser, accept cert once)")
         await uvicorn.Server(cfg).serve()
 
     async def serve(self) -> None:
@@ -1110,6 +1141,6 @@ class DashboardServer:
         )
 
         proto = "https" if use_ssl else "http"
-        print(f"[Dashboard] {proto}://{self._ip}:{PORT}")
+        log(f"[Dashboard] {proto}://{self._ip}:{PORT}")
         print("[Dashboard] Press 'Remote Control' in ADHITHIYA UI to get the QR code.")
         await uvicorn.Server(cfg).serve()

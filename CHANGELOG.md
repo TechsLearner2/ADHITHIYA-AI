@@ -3,6 +3,32 @@
 This repository has no tagged or published releases yet. Keep changes under
 **Unreleased** until the first release version is chosen and published.
 
+## Tier 2 — rotating logs, /api/health, crash guard, release automation (2026-12-17)
+
+- **Structured logging with rotation** (`core/log.py`): `log()`/`log_error()`
+  dual-write — the SAME line still prints (console UX and any output
+  assertions unchanged) and lands in `<data_dir>/logs/app.log` via a
+  RotatingFileHandler (5 MB × 3 backups). Migrated the high-value
+  diagnostics: all 10 `[LLM]` fallback/model prints, main.py turn/learn
+  errors, dashboard lifecycle errors. Frozen Windows builds already
+  redirect stdout — this covers source runs, the dashboard box, and CI.
+- **`GET /api/health`** (auth): provider, model, learned fix/proven counts,
+  uptime — no network calls. The 🧠 panel now shows
+  `provider · model · N fixes (P proven) · up Xm` as a status line.
+- **Crash guard**: `sys.excepthook` + `threading.excepthook` →
+  `[CRASH]` + traceback into app.log for BOTH the main thread and every
+  worker thread (dashboard server, tts, research, stt) — uncaught
+  exceptions no longer vanish with the console.
+- **Tag → Release automation** (`.github/workflows/release.yml`): pushing a
+  `v*` tag builds the Windows exe (same PyInstaller steps as
+  windows-package.yml) and attaches it to a GitHub Release
+  (`gh release create`, `contents: write`; re-runs upload with `--clobber`).
+- **Workflow YAML guard**: tests parse every `.github/workflows/*.yml`,
+  assert jobs/runs-on exist, release is tag-gated with write permission,
+  and CI keeps pipefail+coverage — the unquoted-colon class of bug can
+  never silently return.
+- Tests: +9 → 314 pass, ruff clean.
+
 ## Tier 1 — LLM consolidation, /help, live learn events, backup/restore (2026-12-17)
 
 - **LLM-assisted consolidation** (`consolidate_learned_llm` in

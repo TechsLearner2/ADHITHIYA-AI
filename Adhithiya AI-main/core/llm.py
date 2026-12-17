@@ -71,6 +71,8 @@ Config (config/api_keys.json):
 
 from __future__ import annotations
 
+from core.log import log
+
 import base64
 import json
 import platform
@@ -256,10 +258,10 @@ def prewarm_local() -> bool:
             # is a daemon, so however long it takes, startup is never blocked.
             with _req.urlopen(req, timeout=300.0) as r:
                 r.read()
-            print(f"[LLM] Local model {chat_model()!r} is warm "
+            log(f"[LLM] Local model {chat_model()!r} is warm "
                   f"(kept for {_keep_alive()}).")
         except Exception as e:  # noqa: BLE001 — warming is best-effort
-            print(f"[LLM] Local pre-warm skipped: {e}")
+            log(f"[LLM] Local pre-warm skipped: {e}")
         finally:
             _mark_local_busy(-1)
 
@@ -636,7 +638,7 @@ def _builtin_chat(messages: list[dict], tools: list[dict] | None = None,
                 return out
             print("[LLM] Cloud brain returned an empty answer — falling back locally.")
         except Exception as e:  # noqa: BLE001
-            print(f"[LLM] Cloud brain unavailable ({e}) — falling back to "
+            log(f"[LLM] Cloud brain unavailable ({e}) — falling back to "
                   "the local built-in brain.")
     try:
         builtin_brain.ensure_server()
@@ -697,7 +699,7 @@ def _builtin_chat(messages: list[dict], tools: list[dict] | None = None,
         # Empty reply: give the brain one plain re-ask before giving up.
         if attempt < tries - 1:
             continue
-    print(f"[LLM] Built-in brain returned nothing after {tries} tries.")
+    log(f"[LLM] Built-in brain returned nothing after {tries} tries.")
     return {"text": "", "tool_calls": []}
 
 
@@ -836,7 +838,7 @@ def _hybrid_cloud_turn(messages: list[dict], tools: list[dict] | None = None,
             except Exception as e:  # noqa: BLE001
                 last_err = e
                 if _model_unavailable(e):
-                    print(f"[LLM] Hybrid cloud model {model_id!r} unavailable — next…")
+                    log(f"[LLM] Hybrid cloud model {model_id!r} unavailable — next…")
                     break
                 if use_tools and _tools_unsupported(e):
                     continue
@@ -880,14 +882,14 @@ def chat(messages: list[dict], tools: list[dict] | None = None,
             except Exception as e:  # noqa: BLE001
                 last_err = e
                 if _model_unavailable(e):
-                    print(f"[LLM] Model {model_id!r} unavailable — trying next…")
+                    log(f"[LLM] Model {model_id!r} unavailable — trying next…")
                     break   # next model
                 if use_tools and _tools_unsupported(e):
-                    print(f"[LLM] Model {model_id!r} can't use tools — retrying without.")
+                    log(f"[LLM] Model {model_id!r} can't use tools — retrying without.")
                     continue  # next pass (no tools)
                 if provider() == "local" and _local_unreachable(e):
                     detail = f"{type(e).__name__}: {str(e)[:160]}"
-                    print(f"[LLM] Local chat failed — {detail}")
+                    log(f"[LLM] Local chat failed — {detail}")
                     raise RuntimeError(
                         "Ollama isn't answering (" + detail + "). Make sure "
                         "the Ollama app is open and a model is pulled (e.g. "
@@ -896,7 +898,7 @@ def chat(messages: list[dict], tools: list[dict] | None = None,
                     ) from e
                 if provider() == "gateway" and _local_unreachable(e):
                     detail = f"{type(e).__name__}: {str(e)[:160]}"
-                    print(f"[LLM] Gateway chat failed — {detail}")
+                    log(f"[LLM] Gateway chat failed — {detail}")
                     raise RuntimeError(
                         f"Couldn't reach the gateway at {gateway_base_url()} "
                         f"({detail}). Make sure FreeLLMAPI (or your "
@@ -1088,7 +1090,7 @@ def transcribe_wav(wav_bytes: bytes) -> str:
         except Exception as e:  # noqa: BLE001
             last_err = e
             if _model_unavailable(e):
-                print(f"[LLM] STT model {model_id!r} unavailable — trying next…")
+                log(f"[LLM] STT model {model_id!r} unavailable — trying next…")
                 continue
             raise
         return (resp.text or "").strip()

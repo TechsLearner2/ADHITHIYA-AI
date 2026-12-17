@@ -69,6 +69,7 @@ from memory.adaptive_learning import (
     learn_from_user_text, record_tool_outcome, format_learning_for_prompt,
     format_tool_stats_for_prompt,
 )
+from core.log import log, log_error
 from memory.self_learning import (
     learn_from_failure, format_learned_for_prompt, attach_learned_fix,
     note_execution_outcome, format_recipes_for_prompt, summarize_learned,
@@ -956,7 +957,7 @@ class AdhithiyaAssistant:
                         learn_from_failure, name, args, str(error)
                     )
                 except Exception as exc:  # noqa: BLE001
-                    print(f"[Learn] background research error: {exc}")
+                    log(f"[Learn] background research error: {exc}")
                     return
                 if not guidance:
                     self.ui.write_log(f"LEARN: no verified fix was found or saved for '{name}'.")
@@ -1052,7 +1053,7 @@ class AdhithiyaAssistant:
             try:
                 answer = await self._chat_turn(stripped)
             except Exception as e:
-                print(f"[ADHITHIYA] Turn error: {e}")
+                log(f"[ADHITHIYA] Turn error: {e}")
                 self.ui.write_log(f"ERR: {e}")
                 answer = ("Sorry — I hit a problem reaching the AI brain. "
                           "Check your connection and try again.")
@@ -2322,11 +2323,11 @@ class AdhithiyaAssistant:
                     if answer:
                         await self._speak_text(answer)
                 except Exception as e:
-                    print(f"[Dashboard] Command error: {e}")
+                    log(f"[Dashboard] Command error: {e}")
             except asyncio.TimeoutError:
                 pass
             except Exception as e:
-                print(f"[Dashboard] Command error: {e}")
+                log(f"[Dashboard] Command error: {e}")
                 await asyncio.sleep(0.5)
 
     # ── main loop ───────────────────────────────────────────────────────────
@@ -2357,7 +2358,7 @@ class AdhithiyaAssistant:
             asyncio.create_task(self._process_dashboard_commands())
             asyncio.create_task(self._relay_phone_audio())
         except Exception as e:
-            print(f"[Dashboard] Disabled: {e}")
+            log(f"[Dashboard] Disabled: {e}")
             self._dashboard = None
 
         voice_status = self._voice_gate.status()
@@ -2416,7 +2417,7 @@ class AdhithiyaAssistant:
                 answer = await self._chat_turn(user_text,
                                                log_as_user=not _auto_retry)
             except Exception as e:
-                print(f"[ADHITHIYA] Turn error: {e}")
+                log(f"[ADHITHIYA] Turn error: {e}")
                 self.ui.write_log(f"ERR: {e}")
                 answer = ("Sorry — I hit a problem reaching the AI brain. "
                           "Check your connection and try again.")
@@ -2481,6 +2482,24 @@ def _ensure_offline_hearing(ui) -> None:
                      name="hearing-install").start()
 
 
+def _install_crash_guard() -> None:
+    """Uncaught exceptions (main thread AND worker threads) are written
+    to the rotating app.log instead of vanishing with the console."""
+    import traceback as _tb
+
+    def _hook(exc_type, exc, tb):
+        try:
+            log_error(f"[CRASH] {exc_type.__name__}: {exc}")
+            log_error("".join(_tb.format_exception(exc_type, exc, tb))
+                      [-4000:])
+        except Exception:   # noqa: BLE001 - the guard guards itself
+            pass
+
+    sys.excepthook = _hook
+    threading.excepthook = lambda args: _hook(
+        args.exc_type, args.exc_value, args.exc_traceback)
+
+
 def main():
     # face.png sits next to the source in dev and inside the bundle when frozen
     face_path = BASE_DIR / "face.png"
@@ -2498,6 +2517,7 @@ def main():
     def runner():
         ui.wait_for_api_key()
         assistant = AdhithiyaAssistant(ui)
+        _install_crash_guard()
         try:
             # Startup "sleep" pass — prune retired/stale learned fixes
             # in the background of an already-daemon thread.
@@ -2506,16 +2526,16 @@ def main():
             )
             stats = consolidate_learned()
             if stats.get("dropped"):
-                print(f"[Learn] Consolidation dropped {stats['dropped']} "
+                log(f"[Learn] Consolidation dropped {stats['dropped']} "
                       f"stale entries ({stats['tools']} tools kept).")
             # LLM-assisted deep clean of overlapping proven fixes (gated:
             # >=2 proven, 24h cooldown, validated — see self_learning).
             try:
                 summary = consolidate_learned_llm()
                 if summary:
-                    print(f"[Learn] {summary}")
+                    log(f"[Learn] {summary}")
             except Exception as exc:  # noqa: BLE001
-                print(f"[Learn] LLM consolidation unavailable: {exc}")
+                log(f"[Learn] LLM consolidation unavailable: {exc}")
         except Exception:
             pass
         try:

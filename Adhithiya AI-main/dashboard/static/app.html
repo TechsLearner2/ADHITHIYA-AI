@@ -661,18 +661,31 @@
     async function refreshLearn() {
       const el = document.getElementById('learn-list');
       if (!el) return;
-      let entries;
+      let entries, statusHtml = '';
       try {
-        const r = await fetch('/api/learned', { headers: _authHeader() });
+        const [r, hr] = await Promise.all([
+          fetch('/api/learned', { headers: _authHeader() }),
+          fetch('/api/health', { headers: _authHeader() }).catch(() => null),
+        ]);
         if (!r.ok) { el.textContent = 'Unauthorized — reload the page.'; return; }
         entries = (await r.json()).entries || [];
+        if (hr && hr.ok) {
+          const h = await hr.json();
+          statusHtml = '<div style="color:#64748b;margin-bottom:8px;' +
+            'border-bottom:1px solid #131c26;padding-bottom:6px">' +
+            esc(h.provider) + ' · ' + esc(h.model) + ' · ' +
+            h.learned.fixes + ' fixes (' + h.learned.proven + ' proven) · up ' +
+            Math.round(h.uptime_s / 60) + 'm</div>';
+        }
       } catch (e) { el.textContent = 'Could not load: ' + e; return; }
       if (!entries.length) {
-        el.textContent = 'Nothing learned yet — a fix appears here after a ' +
-          'tool fails, gets researched, and is verified by a real retry.';
+        el.innerHTML = statusHtml +
+          '<span style="color:#94a3b8">Nothing learned yet — a fix appears ' +
+          'here after a tool fails, gets researched, and is verified by a ' +
+          'real retry.</span>';
         return;
       }
-      el.innerHTML = entries.map(e => {
+      el.innerHTML = statusHtml + entries.map(e => {
         const badge = e.proven
           ? '<span style="color:#4ade80">PROVEN ' + e.confirmed + '×</span>'
           : e.retired
