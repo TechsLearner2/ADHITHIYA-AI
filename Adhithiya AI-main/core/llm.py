@@ -935,6 +935,112 @@ def chat(messages: list[dict], tools: list[dict] | None = None,
     raise (last_err or RuntimeError("no chat model available"))
 
 
+def chat_stream(messages: list[dict], tools: list[dict] | None = None,
+                max_tokens: int | None = None, temp: float | None = None):
+    """Stream a chat completion.
+
+    Yields {"delta": str} chunks as they arrive, then exactly ONE
+    authoritative final dict {"text": str, "tool_calls": [...]} (same
+    shape as chat()). Any failure — unsupported backend, model ladder
+    miss, mid-stream error — falls back to non-streaming chat(); the
+    final yield is always present and always correct.
+    """
+    if provider() == "builtin":
+        yield _builtin_chat(messages, tools, max_tokens, temp)
+        return
+
+    try:
+        client = _client()
+    except Exception:                     # noqa: BLE001
+        yield chat(messages, tools, max_tokens, temp)
+        return
+
+    passes = [True] if not tools else [True, False]
+    last_err: Exception | None = None
+    for model_id in _chat_models():
+        for use_tools in passes:
+            kwargs: dict = {
+                "model": model_id,
+                "messages": _local_no_think_messages(messages),
+                "temperature": temperature() if temp is None else temp,
+                "stream": True,
+            }
+            if use_tools and tools:
+                kwargs["tools"] = tools
+                kwargs["tool_choice"] = "auto"
+            if max_tokens:
+                kwargs["max_tokens"] = max_tokens
+
+            _local_req = provider() == "local"
+            if _local_req:
+                _mark_local_busy(1)
+            got_delta = False
+            content_parts: list[str] = []
+            tc_acc: dict = {}
+            try:
+                comp = client.chat.completions.create(**kwargs)
+                for chunk in comp:
+                    if not getattr(chunk, "choices", None):
+                        continue
+                    delta = getattr(chunk.choices[0], "delta", None)
+                    if delta is None:
+                        continue
+                    piece = getattr(delta, "content", None) or ""
+                    if piece:
+                        got_delta = True
+                        content_parts.append(piece)
+                        yield {"delta": piece}
+                    for tcd in (getattr(delta, "tool_calls", None) or []):
+                        idx = getattr(tcd, "index", 0) or 0
+                        slot = tc_acc.setdefault(
+                            idx, {"id": "", "name": "", "arguments": ""})
+                        if getattr(tcd, "id", None):
+                            slot["id"] = tcd.id
+                        fn = getattr(tcd, "function", None)
+                        if fn is not None:
+                            if getattr(fn, "name", None):
+                                slot["name"] = fn.name
+                            if getattr(fn, "arguments", None):
+                                slot["arguments"] += fn.arguments
+                # completed cleanly — assemble the authoritative final
+                tool_calls = []
+                for idx in sorted(tc_acc):
+                    slot = tc_acc[idx]
+                    try:
+                        args = json.loads(slot["arguments"] or "{}")
+                    except (json.JSONDecodeError, TypeError):
+                        args = {}
+                    tool_calls.append({
+                        "id": slot["id"] or f"call_{idx}",
+                        "name": slot["name"],
+                        "arguments": args,
+                    })
+                text = _strip_think("".join(content_parts)).strip()
+                yield {"text": text, "tool_calls": tool_calls}
+                return
+            except Exception as e:         # noqa: BLE001
+                last_err = e
+                if got_delta:
+                    # partial text already shown — recover the full answer
+                    # through the normal ladder; its final yield replaces
+                    # the live bubble
+                    break
+                if not _model_unavailable(e):
+                    # same policy as chat(): a hard error stops this ladder
+                    break
+                log(f"[LLM] Stream model {model_id!r} unavailable — trying next…")
+                continue
+            finally:
+                if _local_req:
+                    _mark_local_busy(-1)
+        else:
+            continue                       # inner loop completed normally
+        break                              # hard error / mid-stream failure
+
+    # fallback: non-streaming path owns its ladder, retries and errors
+    yield chat(messages, tools, max_tokens, temp)
+
+
 def chat_with_image(prompt: str, image_bytes: bytes, mime: str = "image/png") -> str:
     """Ask a vision-capable model about an image. Returns its text answer."""
     if provider() in ("local", "builtin"):

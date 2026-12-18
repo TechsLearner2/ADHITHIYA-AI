@@ -206,6 +206,19 @@ class _VoiceActivityDetector:
         return False
 
 
+def _split_for_tts(text: str) -> list[str]:
+    """Split an answer into speakable sentences.
+
+    TTS is the slowest stage — synthesising sentence-by-sentence lets the
+    first sentence play while the rest is still generating (A1). Long
+    unpunctuated strings stay whole (the synthesizers chunk internally).
+    """
+    import re
+    parts = [part.strip() for part in
+             re.split(r"(?<=[.!?…])\s+", (text or "").strip()) if part.strip()]
+    return parts or [text]
+
+
 def _end_silence_seconds(last_rms: float, speech_threshold: float,
                          configured_ms: int | None = None) -> float:
     """Trailing silence before an utterance is finalised.
@@ -1112,6 +1125,13 @@ class AdhithiyaAssistant:
             self.ui.set_state("SPEAKING")
         elif not self.ui.muted:
             self.ui.set_state("LISTENING")
+        try:
+            if self._dashboard:
+                asyncio.create_task(self._dashboard.broadcast(
+                    {"type": "state",
+                     "state": "speaking" if value else "idle"}))
+        except Exception:                # noqa: BLE001
+            pass
 
     def interrupt(self) -> None:
         """Stop ADHITHIYA mid-speech: drain queued audio and open mic immediately."""
@@ -1857,6 +1877,57 @@ class AdhithiyaAssistant:
         import base64 as _b64
         return f"data:{mime};base64,{_b64.b64encode(img_b).decode('ascii')}"
 
+    def _stream_chat_once(self, messages: list[dict],
+                          tools: list[dict] | None) -> dict:
+        """Run core.llm.chat_stream in a worker thread, forwarding live
+        text deltas to the dashboard as throttled partials (B2).
+
+        Always returns the authoritative final dict; clears the live
+        bubble when the final answer will arrive as a normal log entry.
+        """
+        from core.llm import chat, chat_stream
+        final: dict = {}
+        acc: list[str] = []
+        last_flush = 0.0
+        loop = self._loop
+
+        def _broadcast(payload: dict) -> None:
+            if not self._dashboard:
+                return
+            try:
+                asyncio.run_coroutine_threadsafe(
+                    self._dashboard.broadcast(payload), loop)
+            except Exception:            # noqa: BLE001
+                pass
+
+        def _flush(force: bool = False) -> None:
+            nonlocal last_flush
+            text = "".join(acc)
+            now = time.monotonic()
+            if not force and now - last_flush < 0.25:
+                return
+            if not text:
+                return
+            last_flush = now
+            _broadcast({"type": "partial", "text": text})
+
+        try:
+            for part in chat_stream(messages, tools):
+                if part.get("delta"):
+                    acc.append(part["delta"])
+                    _flush()
+                elif "text" in part or "tool_calls" in part:
+                    final = part
+        except Exception:                # noqa: BLE001
+            final = chat(messages, tools)
+        if not final:
+            final = {"text": "".join(acc), "tool_calls": []}
+        if not final.get("tool_calls"):
+            # the full answer lands as a normal log/append — clear the
+            # live bubble first so a late flush can't resurrect it
+            _broadcast({"type": "partial", "text": ""})
+        return final
+
     async def _chat_turn(self, user_text: str, log_as_user: bool = True) -> str:
         """Run one conversation turn: LLM + tool loop (+ vision). Returns the
         final text answer to speak."""
@@ -1898,7 +1969,14 @@ class AdhithiyaAssistant:
                 pass
 
         for _ in range(8):
-            resp = await asyncio.to_thread(chat, messages, tools)
+            try:
+                if self._dashboard:
+                    asyncio.create_task(self._dashboard.broadcast(
+                        {"type": "state", "state": "thinking"}))
+            except Exception:            # noqa: BLE001
+                pass
+            resp = await asyncio.to_thread(self._stream_chat_once,
+                                           messages, tools)
             tool_calls = resp.get("tool_calls") or []
             if not tool_calls:
                 _record_llm()
@@ -2011,66 +2089,84 @@ class AdhithiyaAssistant:
                 "ts": datetime.now().isoformat(),
             }))
 
-        def _synthesize():
-            from core.llm import tts_wav
-            return tts_wav(text)
-
-        _synth_t0 = time.monotonic()
-        try:
-            wav = await asyncio.to_thread(_synthesize)
-        except Exception as e:
-            print(f"[ADHITHIYA] ❌ TTS: {e}")
-            self.ui.write_log(
-                f"ERR: Speech synthesis failed ({type(e).__name__}); see console for details."
-            )
-            return
-
-        pcm = await asyncio.to_thread(self._wav_to_pcm, wav, RECEIVE_SAMPLE_RATE)
-        try:
-            from core import metrics
-            metrics.add("tts_ms", (time.monotonic() - _synth_t0) * 1000)
-            metrics.add("first_audio_ms", metrics.since_turn_start())
-        except Exception:        # noqa: BLE001
-            pass
-        if not pcm:
-            self.ui.write_log("ERR: Speech audio could not be decoded; no audio was played.")
-            return
-
-        if urgent:
-            # Pre-empt: tell any in-flight _speak_text to stop queueing,
-            # give it a beat to unwind, then drain what's already queued.
-            self._interrupted = True
-            await asyncio.sleep(0.05)
-        else:
-            # Let any in-flight speech FINISH instead of truncating it mid-word.
-            # Two speak() calls used to collide (e.g. an error apology + a system
-            # alert): the second drained the first's still-playing audio and the
-            # sentence died partway ("...CPU|"). Only an explicit user interrupt
-            # (ESC / interrupt()) or urgent=True may drop audio deliberately.
-            await self._wait_playback_idle()
-
-        self._interrupted = False
-        while True:                       # drop any audio still queued
-            try:
-                self.audio_in_queue.get_nowait()
-            except Exception:
-                break
-        self._turn_done_event.clear()
-        for i in range(0, len(pcm), 2400):
+        # Wait for in-flight speech only AFTER the first sentence is
+        # synthesised — synthesis overlaps playback of the previous turn.
+        tts_error = False
+        prepped = False          # wait/drain done, ready to queue
+        any_audio = False
+        finish_reported = False
+        synth_total_ms = 0.0
+        for sentence in _split_for_tts(text):
             if self._interrupted:
                 break
-            # The player drains this bounded queue on the same event loop.
-            # Await backpressure instead of dropping the rest of a long reply
-            # when its audio is longer than the queue's few-second capacity.
-            await self.audio_in_queue.put(pcm[i:i + 2400])
-            if i == 0:
-                try:
-                    from core import metrics
-                    metrics.finish_turn({"spoken": 1})
-                except Exception:    # noqa: BLE001
-                    pass
-        if self._dashboard and self._dashboard.has_clients():
-            asyncio.create_task(self._dashboard.broadcast_audio(pcm))
+            _synth_t0 = time.monotonic()
+            try:
+                from core.llm import tts_wav
+                wav = await asyncio.to_thread(tts_wav, sentence)
+            except Exception as e:
+                tts_error = True
+                print(f"[ADHITHIYA] ❌ TTS: {e}")
+                self.ui.write_log(
+                    "ERR: Speech synthesis failed "
+                    f"({type(e).__name__}); see console for details.")
+                continue          # remaining sentences may still work
+            synth_total_ms += (time.monotonic() - _synth_t0) * 1000
+            pcm = await asyncio.to_thread(
+                self._wav_to_pcm, wav, RECEIVE_SAMPLE_RATE)
+            if not pcm:
+                continue
+            any_audio = True
+            if not prepped:
+                if urgent:
+                    # Pre-empt: tell any in-flight _speak_text to stop
+                    # queueing, give it a beat, then drop stale audio.
+                    self._interrupted = True
+                    await asyncio.sleep(0.05)
+                else:
+                    # Let any in-flight speech FINISH instead of
+                    # truncating it mid-word (see interrupt() contract).
+                    await self._wait_playback_idle()
+                self._interrupted = False
+                while True:                 # drop any audio still queued
+                    try:
+                        self.audio_in_queue.get_nowait()
+                    except Exception:
+                        break
+                self._turn_done_event.clear()
+                prepped = True
+            try:
+                from core import metrics
+                metrics.add("tts_ms", synth_total_ms)
+                if not finish_reported:
+                    metrics.add("first_audio_ms",
+                                metrics.since_turn_start())
+            except Exception:      # noqa: BLE001
+                pass
+            if self._dashboard:
+                asyncio.create_task(self._dashboard.broadcast_audio(pcm))
+            # chunk the audio so the mic keeps running between chunks;
+            # await backpressure instead of dropping a long reply
+            for i in range(0, len(pcm), 2400):
+                if self._interrupted:
+                    break
+                await self.audio_in_queue.put(pcm[i:i + 2400])
+                if i == 0 and not finish_reported:
+                    finish_reported = True
+                    try:
+                        from core import metrics
+                        metrics.finish_turn({"spoken": 1})
+                    except Exception:      # noqa: BLE001
+                        pass
+        if not prepped:
+            # nothing playable — leave the turn state untouched (matches
+            # the old early-return contract)
+            if not tts_error:
+                self.ui.write_log(
+                    "ERR: Speech audio could not be decoded; "
+                    "no audio was played.")
+            return
+        # always release the player — a mid-sentence failure must not
+        # leave the turn "busy" until a timeout
         self._turn_done_event.set()
 
     async def _speaker_loop(self) -> None:
@@ -2485,6 +2581,7 @@ class AdhithiyaAssistant:
             from dashboard.server import DashboardServer
             self._dashboard = DashboardServer()
             self._dashboard.set_connect_callback(self._on_phone_connected)
+            self._dashboard.set_stop_callback(self.interrupt)
             asyncio.create_task(self._dashboard.serve())
             asyncio.create_task(self._process_dashboard_commands())
             asyncio.create_task(self._relay_phone_audio())

@@ -3,6 +3,29 @@
 This repository has no tagged or published releases yet. Keep changes under
 **Unreleased** until the first release version is chosen and published.
 
+## Batch G — streaming LLM, sentence TTS, live phone UX (2026-12-17)
+
+Items A1 + B2/B3/B6:
+
+- **Sentence-wise TTS (A1)** — `_speak_text` now synthesises the answer
+  sentence-by-sentence: the first sentence starts playing while the
+  rest is still generating. First-audio latency ≈ synth(sentence 1)
+  instead of synth(everything). Each sentence is relayed to phones as
+  it finishes; turn state is always released even if a sentence fails.
+- **Streaming chat (B2)** — new `core.llm.chat_stream()` yields
+  `{"delta"}` chunks then one authoritative final result; falls back to
+  non-streaming `chat()` on any failure (tested: mid-stream drops,
+  non-streaming backends). The tool loop consumes it and forwards
+  throttled `{"type":"partial"}` messages to the dashboard; the web UI
+  renders a live typing bubble that is cleared before the final log.
+- **Phone stop button (B3)** — ⏹ in the dashboard footer sends
+  `{"type":"stop"}` → `set_stop_callback` → `interrupt()` (same
+  semantics as desktop ESC).
+- **Live state (B6)** — `{"type":"state"}` broadcasts (thinking before
+  each LLM call, speaking/idle from `set_speaking`); the status pill
+  shows Thinking…/Speaking… and restores Active/Sleeping on idle.
+- Tests: +10 → 358 pass, ruff clean; app.html JS parse-checked.
+
 ## Batch F — speaker selector, stable device identity, hotplug recovery (2026-12-17)
 
 Items A8–A12 from the device list:

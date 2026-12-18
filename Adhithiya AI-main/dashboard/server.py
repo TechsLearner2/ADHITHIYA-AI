@@ -490,6 +490,7 @@ class DashboardServer:
         self._history: list[dict]         = []
         self._command_queue               = asyncio.Queue()
         self._wake_callback               = None
+        self._stop_callback               = None
         self._connect_callback            = None
         self._pending_keys: dict[str, float] = {}
         self._device_sessions: dict[str, dict] = {}  # device_token → {session_key}
@@ -587,6 +588,10 @@ class DashboardServer:
 
     def set_connect_callback(self, fn) -> None:
         self._connect_callback = fn
+
+    def set_stop_callback(self, fn) -> None:
+        """Phone ⏹ button → interrupt in-flight speech/turn."""
+        self._stop_callback = fn
 
     # ── broadcast ────────────────────────────────────────────────────────
 
@@ -1137,6 +1142,13 @@ class DashboardServer:
             try:
                 while True:
                     data = await websocket.receive_json()
+                    if data.get("type") == "stop":
+                        if self._stop_callback:
+                            try:
+                                self._stop_callback()
+                            except Exception:    # noqa: BLE001
+                                pass
+                        continue
                     if data.get("type") == "command":
                         enc = data.get("enc", "")
                         t   = self._decrypt(tok, enc) if enc else (data.get("text") or "").strip()

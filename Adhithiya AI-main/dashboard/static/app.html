@@ -167,6 +167,7 @@
     <input type="file" id="file-inp" multiple accept="*/*" style="display:none">
     <button id="spk-btn" onclick="doSpeaker()" title="Phone speaker: ON — tap to mute answers here">🔊</button>
     <button id="mic-btn" onclick="doMic()" title="Voice command">🎤</button>
+    <button class="btn" onclick="doStop()" title="Stop speaking">⏹</button>
     <button class="btn btn-wake" id="wake" onclick="doWake()">WAKE</button>
     <button class="btn btn-send" onclick="doSend()">SEND</button>
   </footer>
@@ -223,6 +224,7 @@
     const feed  = document.getElementById('feed');
     const pill  = document.getElementById('pill');
     const stTxt = document.getElementById('st');
+    let _lastWake = 'sleeping';
     const wake  = document.getElementById('wake');
 
     const _wsProto = location.protocol === 'https:' ? 'wss' : 'ws';
@@ -244,9 +246,12 @@
       }
       if (m.type === 'file_received') _onFileReceived(m);
       if (m.type === 'audio')         _playAudio(m.data, m.rate || 24000);
+      if (m.type === 'partial')       _onPartial(m.text || '');
+      if (m.type === 'state')         _onState(m.state || '');
     };
 
     function setStatus(s) {
+      _lastWake = s;
       if (s === 'active') {
         pill.className = 'pill on'; stTxt.textContent = 'Active'; wake.classList.remove('show');
       } else {
@@ -255,6 +260,7 @@
     }
 
     function append(speaker, text) {
+      if (speaker === 'adhithiya') _clearPartial();
       const d = document.createElement('div');
       if (speaker === 'adhithiya') {
         d.className = 'msg msg-j';
@@ -265,6 +271,40 @@
       }
       feed.appendChild(d);
       feed.scrollTop = feed.scrollHeight;
+    }
+
+    // ── live streaming bubble + thinking/speaking state ──────────────
+    let _liveBubble = null;
+    function _onPartial(text) {
+      if (!text) { _clearPartial(); return; }   // final answer incoming
+      if (!_liveBubble) {
+        _liveBubble = document.createElement('div');
+        _liveBubble.className = 'msg msg-j';
+        _liveBubble.innerHTML = '<div class="lbl">ADHITHIYA</div><span></span>';
+        feed.appendChild(_liveBubble);
+      }
+      _liveBubble.querySelector('span').textContent = text + ' ▍';
+      feed.scrollTop = feed.scrollHeight;
+    }
+    function _clearPartial() {
+      if (_liveBubble) { _liveBubble.remove(); _liveBubble = null; }
+    }
+    function _onState(state) {
+      if (state === 'thinking') {
+        pill.className = 'pill on'; stTxt.textContent = 'Thinking…';
+      } else if (state === 'speaking') {
+        pill.className = 'pill on'; stTxt.textContent = 'Speaking…';
+      } else if (state === 'idle') {
+        if (_lastWake === 'active') {
+          pill.className = 'pill on'; stTxt.textContent = 'Active';
+        } else {
+          pill.className = 'pill'; stTxt.textContent = 'Sleeping';
+        }
+      }
+    }
+    function doStop() {
+      if (ws.readyState === 1) ws.send(JSON.stringify({type: 'stop'}));
+      sys('⏹ Stopped.');
     }
 
     function sys(text) {
