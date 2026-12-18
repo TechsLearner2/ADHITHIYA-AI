@@ -1077,6 +1077,9 @@ def chat_stream(messages: list[dict], tools: list[dict] | None = None,
         break                              # hard error / mid-stream failure
 
     # fallback: non-streaming path owns its ladder, retries and errors
+    if last_err is not None:
+        log(f"[LLM] Streaming failed ({type(last_err).__name__}: "
+            f"{str(last_err)[:120]}) — retrying non-streaming.")
     yield chat(messages, tools, max_tokens, temp)
 
 

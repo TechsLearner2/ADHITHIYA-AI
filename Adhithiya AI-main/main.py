@@ -1959,7 +1959,7 @@ class AdhithiyaAssistant:
     async def _chat_turn(self, user_text: str, log_as_user: bool = True) -> str:
         """Run one conversation turn: LLM + tool loop (+ vision). Returns the
         final text answer to speak."""
-        from core.llm import chat, chat_with_image, provider
+        from core.llm import chat_with_image, provider
         user_text = (user_text or "").strip()
         if not user_text:
             return ""
@@ -2121,9 +2121,7 @@ class AdhithiyaAssistant:
         # synthesised — synthesis overlaps playback of the previous turn.
         tts_error = False
         prepped = False          # wait/drain done, ready to queue
-        any_audio = False
         finish_reported = False
-        synth_total_ms = 0.0
         for sentence in _split_for_tts(text):
             if self._interrupted:
                 break
@@ -2138,12 +2136,11 @@ class AdhithiyaAssistant:
                     "ERR: Speech synthesis failed "
                     f"({type(e).__name__}); see console for details.")
                 continue          # remaining sentences may still work
-            synth_total_ms += (time.monotonic() - _synth_t0) * 1000
+            sentence_ms = (time.monotonic() - _synth_t0) * 1000
             pcm = await asyncio.to_thread(
                 self._wav_to_pcm, wav, RECEIVE_SAMPLE_RATE)
             if not pcm:
                 continue
-            any_audio = True
             if not prepped:
                 if urgent:
                     # Pre-empt: tell any in-flight _speak_text to stop
@@ -2164,7 +2161,7 @@ class AdhithiyaAssistant:
                 prepped = True
             try:
                 from core import metrics
-                metrics.add("tts_ms", synth_total_ms)
+                metrics.add("tts_ms", sentence_ms)   # this sentence only
                 if not finish_reported:
                     metrics.add("first_audio_ms",
                                 metrics.since_turn_start())

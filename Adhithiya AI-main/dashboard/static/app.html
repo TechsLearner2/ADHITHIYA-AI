@@ -239,7 +239,10 @@
         _reconnectDelay = 1000;
         // a fresh connection replays server history — drop the old
         // chat lines first so replay doesn't duplicate them
-        if (_everConnected) feed.querySelectorAll('.msg').forEach(n => n.remove());
+        if (_everConnected) {
+          feed.querySelectorAll('.msg').forEach(n => n.remove());
+          _liveBubble = null;   // node is gone — don't update a detached one
+        }
         _everConnected = true;
         sys('Remote session active.');
         toast('Connected to ADHITHIYA');

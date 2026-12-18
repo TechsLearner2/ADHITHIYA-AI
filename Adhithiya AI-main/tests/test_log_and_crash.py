@@ -1,7 +1,6 @@
 """Rotating file log + uncaught-exception crash guard."""
 import sys
 import threading
-import traceback
 from pathlib import Path
 
 import pytest

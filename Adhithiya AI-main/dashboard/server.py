@@ -882,7 +882,7 @@ class DashboardServer:
             if not _auth(req):
                 return JSONResponse({"error": "Unauthorized"},
                                     status_code=401)
-            from memory.config_manager import CONFIG_FILE, CONFIG_DIR
+            from memory.config_manager import CONFIG_DIR
             from memory.memory_manager import MEMORY_PATH
             body = await req.body()
             if len(body) > 50 * 1024 * 1024:
