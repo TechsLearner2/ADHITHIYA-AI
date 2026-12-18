@@ -1061,10 +1061,11 @@ def _transcribe_local(wav_bytes: bytes) -> str:
         if cls is None:
             from openai import OpenAI as cls
         client = cls(api_key=groq_key, base_url=GROQ_BASE_URL,
-                     max_retries=2, timeout=60.0)
+                     max_retries=1, timeout=15.0)
         resp = client.audio.transcriptions.create(
             model=GROQ_STT_MODEL,
             file=("audio.wav", wav_bytes, "audio/wav"),
+            timeout=12.0,   # interactive STT: fail over fast, never hang
         )
         return (resp.text or "").strip()
 
@@ -1086,6 +1087,7 @@ def transcribe_wav(wav_bytes: bytes) -> str:
             resp = client.audio.transcriptions.create(
                 model=model_id,
                 file=("audio.wav", wav_bytes, "audio/wav"),
+                timeout=12.0,   # interactive STT: fail over fast
             )
         except Exception as e:  # noqa: BLE001
             last_err = e
@@ -1124,6 +1126,7 @@ def tts_wav(text: str) -> bytes:
                 voice=tts_voice(),
                 input=text,
                 response_format="wav",
+                timeout=30.0,
             )
         except Exception:
             resp = client.audio.speech.create(
@@ -1131,6 +1134,7 @@ def tts_wav(text: str) -> bytes:
                 voice=tts_voice(),
                 input=text,
                 response_format="wav",
+                timeout=30.0,
             )
         data = getattr(resp, "content", None)
         if data is None:
@@ -1203,21 +1207,37 @@ def _concat_wavs(wavs: list[bytes]) -> bytes:
 
 
 def _orpheus_tts(text: str) -> bytes:
-    """Groq Orpheus TTS → WAV bytes (200-char chunks stitched together)."""
+    """Groq Orpheus TTS → WAV bytes (200-char chunks stitched together).
+
+    Chunks are independent API calls — synthesise them concurrently
+    (bounded) instead of paying N sequential round-trips; map() keeps
+    the original order for stitching.
+    """
+    from concurrent.futures import ThreadPoolExecutor
+
     client = _client()
     voice = model("groq_tts_voice") or GROQ_TTS_VOICE
-    wavs: list[bytes] = []
-    for chunk in _chunk_text(text, 200):
+    chunks = _chunk_text(text, 200)
+    if not chunks:
+        raise ValueError("no text to synthesise")
+
+    def _one(chunk: str) -> bytes:
         resp = client.audio.speech.create(
             model=GROQ_TTS_MODEL,
             voice=voice,
             input=chunk,
             response_format="wav",
+            timeout=30.0,   # per-chunk bound; sentence-sized inputs
         )
         data = getattr(resp, "content", None)
         if data is None:
             data = resp.read()
-        wavs.append(bytes(data))
+        return bytes(data)
+
+    if len(chunks) == 1:
+        return _one(chunks[0])
+    with ThreadPoolExecutor(max_workers=min(4, len(chunks))) as pool:
+        wavs = list(pool.map(_one, chunks))
     return _concat_wavs(wavs)
 
 

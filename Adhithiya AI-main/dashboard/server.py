@@ -940,11 +940,17 @@ class DashboardServer:
                 }
             except Exception:        # noqa: BLE001
                 learned = {"fixes": -1, "proven": -1}
+            try:
+                from core import metrics
+                latency = metrics.snapshot()
+            except Exception:        # noqa: BLE001
+                latency = {}
             return JSONResponse({
                 "ok": True,
                 "provider": provider,
                 "model": model,
                 "learned": learned,
+                "latency": latency,
                 "uptime_s": int(time.time() - _STARTED_AT),
             })
 

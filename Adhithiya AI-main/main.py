@@ -175,6 +175,8 @@ class _VoiceActivityDetector:
         self._noise_rms = 120.0
         self._candidate_frames = 0
         self._calibrated_threshold = calibrated_threshold
+        self.last_threshold = 400.0   # last decision threshold (for
+                                      # adaptive end-of-silence)
 
     def reset(self):
         self._candidate_frames = 0
@@ -190,13 +192,32 @@ class _VoiceActivityDetector:
         floor = float(configured) if configured else 400.0
         noise_multiplier = 1.35 if configured else 1.7
         threshold = max(floor, self._noise_rms * noise_multiplier)
+        self.last_threshold = threshold
         if rms >= threshold:
-            self._candidate_frames = min(2, self._candidate_frames + 1)
-            return self._candidate_frames >= 2
+            # A user-calibrated threshold is trusted immediately (one
+            # ~64 ms frame); the auto noise-floor path keeps its 2-frame
+            # confirmation so ambient noise doesn't open the mic early.
+            need = 1 if configured else 2
+            self._candidate_frames = min(need, self._candidate_frames + 1)
+            return self._candidate_frames >= need
 
         self._candidate_frames = 0
         self._noise_rms = min(4000.0, self._noise_rms * 0.96 + min(rms, threshold) * 0.04)
         return False
+
+
+def _end_silence_seconds(last_rms: float, speech_threshold: float,
+                         configured_ms: int | None = None) -> float:
+    """Trailing silence before an utterance is finalised.
+
+    Quick cut (~0.55 s) after a strong, clean stop; the full budget
+    (~0.85 s) is kept when the last voiced frame was near the threshold
+    — a fading/trailing word that would otherwise be chopped mid-syllable.
+    `configured_ms` (end_silence_ms) overrides the base when set.
+    """
+    base = (configured_ms / 1000.0) if configured_ms else 0.55
+    fading = last_rms < max(speech_threshold * 1.6, speech_threshold + 120)
+    return min(base + 0.30, 1.0) if fading else base
 
 
 def _get_api_key() -> str:
@@ -1611,6 +1632,12 @@ class AdhithiyaAssistant:
         buf = bytearray()
         in_speech = False
         last_speech = time.monotonic()
+        last_rms = 0.0
+        try:
+            from memory.config_manager import get_end_silence_ms
+            _cfg_silence = get_end_silence_ms()
+        except Exception:        # noqa: BLE001
+            _cfg_silence = None
         vad = _VoiceActivityDetector(
             getattr(self.ui, "voice_activity_threshold", None)
         )
@@ -1661,8 +1688,9 @@ class AdhithiyaAssistant:
                     vad.reset()
                     continue
 
+                rms_now = _rms(data)
                 if vad.is_speech(
-                    _rms(data), in_speech,
+                    rms_now, in_speech,
                     getattr(self.ui, "voice_activity_threshold", None),
                 ):
                     if not in_speech:
@@ -1671,9 +1699,11 @@ class AdhithiyaAssistant:
                         loop.call_soon_threadsafe(self.ui.set_voice_activity, True)
                     buf.extend(data)
                     last_speech = time.monotonic()
+                    last_rms = rms_now
                 elif in_speech:
                     buf.extend(data)
-                    if time.monotonic() - last_speech > 0.8:
+                    if time.monotonic() - last_speech > _end_silence_seconds(
+                            last_rms, vad.last_threshold, _cfg_silence):
                         pcm = bytes(buf)
                         buf.clear()
                         in_speech = False
@@ -1696,6 +1726,12 @@ class AdhithiyaAssistant:
         if self.ui.muted:
             return
         loop = self._loop
+        try:
+            from core import metrics
+            metrics.begin_turn()
+            _t0 = time.monotonic()
+        except Exception:        # noqa: BLE001
+            _t0 = None
 
         def _transcribe() -> str:
             if self.ui.muted:
@@ -1709,6 +1745,12 @@ class AdhithiyaAssistant:
 
         async def _do():
             text = (await asyncio.to_thread(_transcribe) or "").strip()
+            if _t0 is not None:
+                try:
+                    from core import metrics
+                    metrics.add("stt_ms", (time.monotonic() - _t0) * 1000)
+                except Exception:    # noqa: BLE001
+                    pass
             if text and not self.ui.muted:
                 self._last_user_speech = time.monotonic()
                 try:
@@ -1797,11 +1839,20 @@ class AdhithiyaAssistant:
         messages = [{"role": "system", "content": system_prompt}] + list(self._chat_history[-10:])
         tools = self._openai_tools()
         executed_tools = ToolCallDeduplicator()
+        _llm_t0 = time.monotonic()
+
+        def _record_llm() -> None:
+            try:
+                from core import metrics
+                metrics.add("llm_ms", (time.monotonic() - _llm_t0) * 1000)
+            except Exception:        # noqa: BLE001
+                pass
 
         for _ in range(8):
             resp = await asyncio.to_thread(chat, messages, tools)
             tool_calls = resp.get("tool_calls") or []
             if not tool_calls:
+                _record_llm()
                 answer = resp.get("text", "").strip()
                 if answer:
                     self._chat_history.append({"role": "assistant", "content": answer})
@@ -1812,6 +1863,11 @@ class AdhithiyaAssistant:
                     self.ui.write_log(
                         "ERR: The local brain replied with nothing — it may "
                         "still be loading. Give it a moment and try again.")
+                    try:
+                        from core import metrics
+                        metrics.finish_turn({"spoken": 0})
+                    except Exception:    # noqa: BLE001
+                        pass
                 return answer
 
             tool_results = []
@@ -1888,8 +1944,13 @@ class AdhithiyaAssistant:
                and _time.monotonic() < deadline):
             await asyncio.sleep(0.05)
 
-    async def _speak_text(self, text: str) -> None:
-        """Synthesise and play a text answer, relaying to connected phones."""
+    async def _speak_text(self, text: str, urgent: bool = False) -> None:
+        """Synthesise and play a text answer, relaying to connected phones.
+
+        urgent=True (errors/alerts from the speaker queue) pre-empts
+        in-flight speech instead of waiting for it to finish — a queued
+        apology must not sit behind a30-second answer.
+        """
         text = (text or "").strip()
         if not text:
             return
@@ -1905,6 +1966,7 @@ class AdhithiyaAssistant:
             from core.llm import tts_wav
             return tts_wav(text)
 
+        _synth_t0 = time.monotonic()
         try:
             wav = await asyncio.to_thread(_synthesize)
         except Exception as e:
@@ -1915,16 +1977,28 @@ class AdhithiyaAssistant:
             return
 
         pcm = await asyncio.to_thread(self._wav_to_pcm, wav, RECEIVE_SAMPLE_RATE)
+        try:
+            from core import metrics
+            metrics.add("tts_ms", (time.monotonic() - _synth_t0) * 1000)
+            metrics.add("first_audio_ms", metrics.since_turn_start())
+        except Exception:        # noqa: BLE001
+            pass
         if not pcm:
             self.ui.write_log("ERR: Speech audio could not be decoded; no audio was played.")
             return
 
-        # Let any in-flight speech FINISH instead of truncating it mid-word.
-        # Two speak() calls used to collide (e.g. an error apology + a system
-        # alert): the second drained the first's still-playing audio and the
-        # sentence died partway ("...CPU|"). Only an explicit user interrupt
-        # (ESC / interrupt()) may drop audio deliberately.
-        await self._wait_playback_idle()
+        if urgent:
+            # Pre-empt: tell any in-flight _speak_text to stop queueing,
+            # give it a beat to unwind, then drain what's already queued.
+            self._interrupted = True
+            await asyncio.sleep(0.05)
+        else:
+            # Let any in-flight speech FINISH instead of truncating it mid-word.
+            # Two speak() calls used to collide (e.g. an error apology + a system
+            # alert): the second drained the first's still-playing audio and the
+            # sentence died partway ("...CPU|"). Only an explicit user interrupt
+            # (ESC / interrupt()) or urgent=True may drop audio deliberately.
+            await self._wait_playback_idle()
 
         self._interrupted = False
         while True:                       # drop any audio still queued
@@ -1940,6 +2014,12 @@ class AdhithiyaAssistant:
             # Await backpressure instead of dropping the rest of a long reply
             # when its audio is longer than the queue's few-second capacity.
             await self.audio_in_queue.put(pcm[i:i + 2400])
+            if i == 0:
+                try:
+                    from core import metrics
+                    metrics.finish_turn({"spoken": 1})
+                except Exception:    # noqa: BLE001
+                    pass
         if self._dashboard and self._dashboard.has_clients():
             asyncio.create_task(self._dashboard.broadcast_audio(pcm))
         self._turn_done_event.set()
@@ -1951,7 +2031,8 @@ class AdhithiyaAssistant:
             if not text:
                 continue
             try:
-                await self._speak_text(text)
+                # alerts/errors/plugin messages pre-empt long answers
+                await self._speak_text(text, urgent=True)
             except Exception as e:
                 print(f"[Speak] {e}")
 
@@ -2435,6 +2516,17 @@ def _ensure_offline_hearing(ui) -> None:
     """
     try:
         import faster_whisper  # noqa: F401
+        # Warm the model in the background so utterance #1 doesn't pay
+        # the multi-second cold load (and any download happens now, not
+        # mid-sentence).
+        def _warm_whisper() -> None:
+            try:
+                from core.llm import _fw_model
+                _fw_model()
+            except Exception:      # noqa: BLE001 - warm is best-effort
+                pass
+        threading.Thread(target=_warm_whisper, daemon=True,
+                         name="whisper-prewarm").start()
         return                    # already installed / bundled
     except Exception:
         pass

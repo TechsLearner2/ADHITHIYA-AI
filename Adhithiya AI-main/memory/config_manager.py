@@ -326,6 +326,19 @@ def get_audio_input_device():
     return value if isinstance(value, (int, str)) and not isinstance(value, bool) else None
 
 
+def get_end_silence_ms() -> int | None:
+    """Return the end-of-speech trailing-silence budget in ms, if set.
+
+    Controls how long the mic loop waits after the last voiced chunk
+    before finalising an utterance (adaptive around this base value).
+    """
+    value = load_api_keys().get("end_silence_ms")
+    if isinstance(value, int) and not isinstance(value, bool) \
+            and 300 <= value <= 2000:
+        return value
+    return None
+
+
 def get_voice_activity_threshold() -> int | None:
     """Return a calibrated microphone RMS threshold, if one is configured."""
     value = load_api_keys().get("voice_activity_threshold")

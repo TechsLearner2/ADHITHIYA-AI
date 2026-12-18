@@ -3,6 +3,39 @@
 This repository has no tagged or published releases yet. Keep changes under
 **Unreleased** until the first release version is chosen and published.
 
+## Batch E — latency quick-wins + per-stage metrics (2026-12-17)
+
+Items A2–A7 + B4 from the delay/device lists:
+
+- **Adaptive end-of-speech silence** (`_end_silence_seconds`, main.py):
+  the fixed 0.8 s wait is now ~0.55 s after a strong, clean stop and
+  ~0.85 s only when the last voiced frame was fading near the VAD
+  threshold (a trailing word that would be chopped). `end_silence_ms`
+  in config overrides the base (300–2000).
+- **Faster speech-start on calibrated mics** — a user-calibrated VAD
+  threshold now opens the mic after ONE ~64 ms frame; the auto
+  noise-floor path keeps its 2-frame confirmation.
+- **Whisper prewarm** — `_ensure_offline_hearing` now instantiates the
+  faster-whisper model in a background daemon thread, so utterance #1
+  no longer pays the multi-second cold load (and any download happens
+  during startup, not mid-sentence).
+- **Interactive STT/TTS timeouts** — Groq STT 60 s → 12 s per request
+  (max_retries 2 → 1), cloud TTS bounded at 30 s, Orpheus chunks at
+  30 s each: a stalled provider now fails over in seconds instead of
+  feeling like a hang.
+- **Parallel Orpheus TTS** — the200-char chunks fan out over a bounded
+  ThreadPoolExecutor (order preserved by map): N sequential round-trips
+  → ~N/4 wall time on multi-sentence answers.
+- **Urgent speech pre-emption** — `_speak_text(urgent=True)`: alerts
+  and errors from the speaker queue now stop in-flight speech instead
+  of waiting up to 120 s behind a long answer (`_wait_playback_idle`
+  stays the polite default for conversation turns).
+- **Per-stage latency metrics** (`core/metrics.py`): stt/llm/tts/
+  first_audio ms accumulated per turn, snapshot in `/api/health`
+  (`latency` field), exception-safe everywhere.
+- Tests: +11 → 341 pass (one VAD regression test updated to the new
+  calibrated-1-frame contract), ruff clean.
+
 ## Tier 4 — browser smoke test, failure clustering (2026-12-17)
 
 - **Playwright UI smoke test** (`tests/test_ui_smoke.py` + `ui-smoke` CI

@@ -488,8 +488,10 @@ def test_voice_activity_detector_uses_saved_calibration():
     import main
 
     detector = main._VoiceActivityDetector(calibrated_threshold=600)
-    assert not detector.is_speech(500.0)
-    assert not detector.is_speech(700.0)
+    assert not detector.is_speech(500.0)      # below the saved floor
+    # a calibrated threshold is trusted immediately (one frame) — the
+    # 2-frame confirmation is only kept for the auto noise-floor path
+    # (see test_vad_auto_noise_needs_two_frames in test_latency.py)
     assert detector.is_speech(700.0)
 
 
