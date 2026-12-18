@@ -3,6 +3,39 @@
 This repository has no tagged or published releases yet. Keep changes under
 **Unreleased** until the first release version is chosen and published.
 
+## Bug hunt — systematic review of Batches E–I (2026-12-17)
+
+Findings and fixes from a full review of the new code plus pattern
+sweeps (artifacts, `== None`, blocking sleeps in async, pyflakes over
+every touched file, YAML/TOML/JS validation, double suite runs):
+
+**Real bugs fixed**
+
+1. `_speak_text` added the *running total* of synth time to `tts_ms`
+   once per sentence — quadratic over-count once sentence-TTS landed.
+   Now each sentence contributes its own duration.
+2. Barge-in called `interrupt()` directly on the mic capture thread;
+   `interrupt()` touches Qt widgets (`write_log`, `set_state`).
+   Now dispatched via `loop.call_soon_threadsafe` — same path as the
+   phone-stop button.
+3. WebSocket reconnect kept a detached live-bubble reference after
+   clearing the feed (later partials updated an invisible node), and
+   retried forever on close code 4001 (expired token — the server can
+   only reject it). Both fixed.
+4. Device-panel populate could fire its change handlers on a
+   re-populate and save `None` over the configured device — signals
+   now blocked during refill.
+
+**Stale code removed** — unused `chat` import in `_chat_turn`,
+dead `any_audio`, `last_err` assigned-but-never-read in `chat_stream`
+(now logged on fallback), unused `CONFIG_FILE` import, test imports.
+
+**Verified clean** — no `if False` editing artifacts, no `== None`,
+all `time.sleep` only in worker threads, `compileall` over the whole
+tree exits 0, ci.yml/release.yml parse as YAML, pyproject parses as
+TOML, app.html JS parses, suite run twice (371 passed both), ruff
+gate green, CI 16/16 on the batch head.
+
 ## Batch I — barge-in: talk over the assistant to stop it (2026-12-17)
 
 Item B1 — final item of the two 12-item improvement lists:
