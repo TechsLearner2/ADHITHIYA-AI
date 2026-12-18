@@ -566,6 +566,30 @@ def _local_unreachable(err: Exception) -> bool:
     return any(k in text for k in ("timeout", "connection", "connect", "refused"))
 
 
+def _is_transient(err: Exception) -> bool:
+    """Rate limits, 5xx and dropped connections — worth a local fallback.
+
+    Auth/config errors (401/403/400 and their message tells) are
+    deliberately NOT transient: the user must hear them, not a
+    substitute answer from a different brain.
+    """
+    code = getattr(err, "status_code", None) or getattr(err, "code", None)
+    try:
+        code = int(code)
+    except (TypeError, ValueError):
+        code = 0
+    if code in (401, 403, 400):
+        return False
+    if code in (408, 429, 500, 502, 503, 504):
+        return True
+    if isinstance(err, (ConnectionError, TimeoutError)):
+        return True
+    text = (type(err).__name__ + " " + str(err)).lower()
+    return any(k in text for k in (
+        "timeout", "timed out", "connection", "reset",
+        "temporarily", "rate limit", "overloaded"))
+
+
 def _client():
     p = provider()
     if p == UNCONFIGURED_PROVIDER:
@@ -904,6 +928,14 @@ def chat(messages: list[dict], tools: list[dict] | None = None,
                         f"({detail}). Make sure FreeLLMAPI (or your "
                         "OpenAI-compatible gateway) is running, then try again."
                     ) from e
+                if _is_transient(e):
+                    # B8 — rate limit / 5xx / dropped connection: the whole
+                    # endpoint is unhappy, so trying the next model won't
+                    # help; answer from the built-in brain instead.
+                    log(f"[LLM] Transient chat failure "
+                        f"({type(e).__name__}) — falling back to the "
+                        "built-in brain.")
+                    return _builtin_chat(messages, tools, max_tokens, temp)
                 raise
             finally:
                 if _local_req:
@@ -932,6 +964,13 @@ def chat(messages: list[dict], tools: list[dict] | None = None,
                 "to `~/.adhithiya/config/api_keys.json` with a model ID "
                 "supported by your gateway."
             ) from last_err
+    # B8 — transient cloud failures (rate limit, 5xx, dropped conn)
+    # fall back to the built-in brain instead of killing the turn; auth
+    # and config errors keep raising so the user hears the real cause.
+    if last_err is not None and _is_transient(last_err):
+        log(f"[LLM] Transient chat failure ({type(last_err).__name__}) — "
+            "falling back to the built-in brain.")
+        return _builtin_chat(messages, tools, max_tokens, temp)
     raise (last_err or RuntimeError("no chat model available"))
 
 

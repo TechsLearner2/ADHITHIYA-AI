@@ -406,7 +406,7 @@ def _export(parameters: dict, player) -> str:
         dest.write_text(path.read_text(encoding="utf-8"), encoding="utf-8")
     except OSError as exc:
         return f"Could not export: {exc}"
-    _log(player, f"notes exported to Desktop")
+    _log(player, "notes exported to Desktop")
     return f"Notes exported to your Desktop: {dest.name}"
 
 

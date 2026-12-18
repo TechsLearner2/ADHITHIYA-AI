@@ -226,7 +226,14 @@ def _read_json(path: Path) -> dict:
     except Exception:
         pass
     # Primary missing or corrupt (e.g. crash mid-write from an old build) —
-    # fall back to the last-known-good backup written on every save.
+    # quarantine the corrupt file as `.corrupt` (evidence for diagnosis;
+    # the next save then starts from a clean slate) and fall back to the
+    # last-known-good backup written on every save.
+    if path.exists():
+        try:
+            path.replace(path.with_name(path.name + ".corrupt"))
+        except OSError:
+            pass
     bak = path.with_name(path.name + ".bak")
     try:
         data = json.loads(bak.read_text(encoding="utf-8"))

@@ -340,7 +340,7 @@ def _ensure_crypto_js() -> None:
         print("[Dashboard] CryptoJS cached — will serve locally from now on.")
     except Exception as e:
         log(f"[Dashboard] CryptoJS download failed: {e}")
-        print(f"[Dashboard] Encryption will fall back to CDN load on client.")
+        print("[Dashboard] Encryption will fall back to CDN load on client.")
 
 
 # NOTE: CryptoJS is fetched lazily from serve() — calling _ensure_crypto_js()
@@ -488,6 +488,9 @@ class DashboardServer:
         self._aes_cache:  dict[str, bytes]= {}   # session_key → AES bytes
         self._clients: set[WebSocket]     = set()
         self._history: list[dict]         = []
+        # B5 — survive restarts: replay buffer backed by data/history.jsonl
+        self._history_path = BASE_DIR / "history.jsonl"
+        self._load_history()
         self._command_queue               = asyncio.Queue()
         self._wake_callback               = None
         self._stop_callback               = None
@@ -499,6 +502,27 @@ class DashboardServer:
         self._login_html                  = _read("login.html")
         self._app_html                    = _read("app.html")
         self.app                          = self._build_app()
+
+    def _load_history(self) -> None:
+        """Warm the replay buffer from data/history.jsonl (loss-tolerant)."""
+        try:
+            if not self._history_path.exists():
+                return
+            lines = self._history_path.read_text(
+                encoding="utf-8").splitlines()
+            if len(lines) > 4000:          # bound growth: compact on boot
+                lines = lines[-300:]
+                self._history_path.write_text(
+                    "\n".join(lines) + "\n", encoding="utf-8")
+            for ln in lines[-300:]:
+                try:
+                    entry = json.loads(ln)
+                except Exception:          # noqa: BLE001 - torn write
+                    continue
+                if isinstance(entry, dict):
+                    self._history.append(entry)
+        except Exception:                  # noqa: BLE001
+            pass
 
     # ── one-time key management ───────────────────────────────────────────
 
@@ -599,6 +623,12 @@ class DashboardServer:
         self._history.append(msg)
         if len(self._history) > 300:
             self._history = self._history[-300:]
+        if msg.get("type") != "audio":     # audio is transient — no bloat
+            try:
+                with open(self._history_path, "a", encoding="utf-8") as fh:
+                    fh.write(json.dumps(msg, ensure_ascii=False) + "\n")
+            except Exception:              # noqa: BLE001 - disk full/ro
+                pass
         dead: set[WebSocket] = set()
         for ws in list(self._clients):
             try:
@@ -789,6 +819,21 @@ class DashboardServer:
             if not ok:
                 return JSONResponse({"error": "Not found"}, status_code=404)
             return JSONResponse({"ok": True})
+
+        @app.get("/api/memory")
+        async def memory_view(req: Request):
+            """Long-term memory as {category: {key: value}} (B7 viewer)."""
+            if not _auth(req):
+                return JSONResponse({"error": "Unauthorized"},
+                                    status_code=401)
+            from memory.memory_manager import MEMORY_PATH, load_memory
+            try:
+                memory = await asyncio.to_thread(load_memory)
+            except Exception as e:        # noqa: BLE001
+                return JSONResponse({"ok": False, "error": str(e)},
+                                    status_code=500)
+            return JSONResponse({"ok": True, "memory": memory,
+                                 "path": str(MEMORY_PATH)})
 
         @app.get("/api/backup")
         async def backup(req: Request):

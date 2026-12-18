@@ -229,12 +229,28 @@
 
     const _wsProto = location.protocol === 'https:' ? 'wss' : 'ws';
     const _wsUrl   = `${_wsProto}://${location.host}/ws?token=${encodeURIComponent(_authToken)}`;
-    const ws       = new WebSocket(_wsUrl);
+    let ws = null;
+    let _reconnectDelay = 1000;
+    let _everConnected = false;
 
-    ws.onopen    = () => { sys('Remote session active.'); toast('Connected to ADHITHIYA'); };
-    ws.onclose   = () => sys('Connection lost — refresh to reconnect.');
-    ws.onerror   = () => sys('Connection error.');
-    ws.onmessage = (e) => {
+    function connect() {
+      ws = new WebSocket(_wsUrl);
+      ws.onopen = () => {
+        _reconnectDelay = 1000;
+        // a fresh connection replays server history — drop the old
+        // chat lines first so replay doesn't duplicate them
+        if (_everConnected) feed.querySelectorAll('.msg').forEach(n => n.remove());
+        _everConnected = true;
+        sys('Remote session active.');
+        toast('Connected to ADHITHIYA');
+      };
+      ws.onclose = () => {
+        sys('Connection lost — reconnecting…');
+        setTimeout(connect, _reconnectDelay);
+        _reconnectDelay = Math.min(_reconnectDelay * 2, 10000);
+      };
+      ws.onerror   = () => {};   // onclose always follows — one message only
+      ws.onmessage = (e) => {
       const m = JSON.parse(e.data);
       if (m.type === 'log')           append(m.speaker, m.text);
       if (m.type === 'status')        setStatus(m.state);
@@ -248,7 +264,9 @@
       if (m.type === 'audio')         _playAudio(m.data, m.rate || 24000);
       if (m.type === 'partial')       _onPartial(m.text || '');
       if (m.type === 'state')         _onState(m.state || '');
-    };
+      };
+    }
+    connect();
 
     function setStatus(s) {
       _lastWake = s;
@@ -688,6 +706,9 @@
         '<div style="display:flex;justify-content:space-between;margin-bottom:10px">' +
         '<b>🧠 Learned fixes</b>' +
         '<span style="display:flex;gap:6px">' +
+        '<button onclick="showMemory()" title="View long-term memory" ' +
+        'style="background:none;border:1px solid #1e2a36;color:#7dd3fc;' +
+        'cursor:pointer;border-radius:4px;padding:1px 8px">📖 memory</button>' +
         '<button onclick="backupData()" title="Download config+memory+learned fixes" ' +
         'style="background:none;border:1px solid #1e2a36;color:#7dd3fc;' +
         'cursor:pointer;border-radius:4px;padding:1px 8px">⬇ backup</button>' +
@@ -700,6 +721,38 @@
         '<div id="learn-list">Loading…</div>';
       document.body.appendChild(ov);
       await refreshLearn();
+    }
+
+    async function showMemory() {
+      const el = document.getElementById('learn-list');
+      if (!el) return;
+      el.textContent = 'Loading memory…';
+      try {
+        const r = await fetch('/api/memory', { headers: _authHeader() });
+        if (!r.ok) { el.textContent = 'Unauthorized — reload the page.'; return; }
+        const d = await r.json();
+        if (!d.ok) { el.textContent = 'Failed: ' + (d.error || 'unknown'); return; }
+        const mem = d.memory || {};
+        const cats = Object.keys(mem);
+        let html = '<div style="color:#64748b;margin-bottom:8px;' +
+          'border-bottom:1px solid #131c26;padding-bottom:6px">' +
+          esc(d.path || '') + '</div>';
+        if (!cats.length) html += '<div style="color:#94a3b8">Memory is empty — the assistant learns as you talk.</div>';
+        for (const cat of cats) {
+          const entries = mem[cat];
+          html += '<div style="margin-top:10px;color:#7dd3fc">[' + esc(cat) + ']</div>';
+          if (Array.isArray(entries)) {
+            for (const e of entries)
+              html += '<div style="color:#dde3ed">• ' + esc(typeof e === 'string' ? e : JSON.stringify(e)) + '</div>';
+          } else if (entries && typeof entries === 'object') {
+            for (const [k, v] of Object.entries(entries))
+              html += '<div style="color:#dde3ed">• ' + esc(k) + ': ' + esc(String(v)) + '</div>';
+          } else if (entries != null) {
+            html += '<div style="color:#dde3ed">• ' + esc(String(entries)) + '</div>';
+          }
+        }
+        el.innerHTML = html;
+      } catch (e) { el.textContent = 'Error: ' + e; }
     }
 
     async function refreshLearn() {

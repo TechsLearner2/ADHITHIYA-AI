@@ -1,0 +1,26 @@
+# Single source of truth for lint + coverage gates (B11/B12).
+# CI runs `ruff check .` from the repo root; ruff discovers this file by
+# walking up from each linted file, so local and CI always agree.
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+# The bug-catching rules: syntax errors (E9), assertion/pattern issues
+# (F63), pyflakes structure (F7), undefined names (F82), and empty
+# f-strings (F541). Style-only rules stay out of the gate on purpose —
+# they would drown real findings in one-liner/import churn.
+select = ["E9", "F63", "F7", "F82", "F541"]
+
+[tool.coverage.report]
+# B12 — the floor guards against coverage COLLAPSE, not a high score.
+# Current suite sits ~40%; the floor is deliberately below it so only a
+# real test-loss (deleted suites, import breakage) trips it.
+fail_under = 35
+show_missing = true
+exclude_also = [
+    "if TYPE_CHECKING:",
+    "raise NotImplementedError",
+    "if __name__ == .__main__.:",
+]

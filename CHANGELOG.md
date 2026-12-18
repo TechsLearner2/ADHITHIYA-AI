@@ -3,6 +3,35 @@
 This repository has no tagged or published releases yet. Keep changes under
 **Unreleased** until the first release version is chosen and published.
 
+## Batch H — ops hardening: failover, persistence, gates (2026-12-17)
+
+Items B5 + B7–B12:
+
+- **Transient provider failover (B8)** — rate limits (429), 5xx and
+  dropped connections now fall back to the built-in brain instead of
+  killing the turn; auth/config errors still raise so the user hears
+  the real cause. Tested both directions.
+- **Chat history persistence (B5)** — dashboard history is backed by
+  `data/history.jsonl` (audio excluded): last 300 entries replayed
+  after restart, file compacted at boot if it grows past 4000 lines.
+- **Memory viewer (B7)** — new `GET /api/memory` (auth) + a 📖 memory
+  button in the learned-fixes overlay rendering categories/entries.
+- **WebSocket auto-reconnect (B9)** — the phone UI reconnects with
+  exponential backoff (1s→10s), clears old chat lines before server
+  replay so messages don't duplicate, and keeps buttons working
+  against the live socket.
+- **Corrupt-config quarantine (B10)** — an unparsable primary config
+  is renamed `.corrupt` (evidence preserved) before falling back to
+  `.bak`.
+- **Lint gate (B11)** — `Adhithiya AI-main/pyproject.toml` is the
+  single source of truth for ruff (`E9,F63,F7,F82,F541`); CI runs
+  plain `ruff check .` so local and CI can't diverge. The 8 empty
+  f-strings (F541) were auto-fixed.
+- **Coverage floor (B12)** — `fail_under = 35` (suite currently ~40%):
+  a collapse guard for deleted suites/import breakage, verified to
+  fail a low-coverage run locally.
+- Tests: +10 → 368 pass, ruff gate green.
+
 ## Batch G — streaming LLM, sentence TTS, live phone UX (2026-12-17)
 
 Items A1 + B2/B3/B6:
