@@ -4,7 +4,7 @@ openai>=1.40
 pillow
 requests
 beautifulsoup4
-ddgs>=9.0.0
+ddgs>=9.16.1
 playwright
 pyautogui
 pyperclip
