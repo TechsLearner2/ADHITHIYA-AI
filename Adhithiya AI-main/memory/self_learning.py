@@ -84,6 +84,28 @@ _GUIDANCE_GENERIC = set("""
 """.split())
 
 
+_CAUSE_NOISE = re.compile(
+    r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b"
+    r"|\b0x[0-9a-f]+\b"
+    r"|\b\d+\b"
+    r"|[\w./\\-]*[\w.-]+\.(?:py|log|json|txt|db)\b",
+    re.IGNORECASE)
+
+
+def cause_signature(error: object, tool: str = "") -> str:
+    """Normalize a failure into a cluster key.
+
+    The same underlying problem arrives as different strings across runs
+    ("connection refused on port 8080" vs "…port 9090", a new request id
+    each time); stripping volatile bits makes them group together for
+    consolidation and the dashboard.
+    """
+    msg = _CAUSE_NOISE.sub("*", str(error or ""))
+    msg = re.sub(r"\s+", " ", msg).strip().lower().rstrip(".")
+    msg = msg[:120] or "unknown"
+    return f"{tool}: {msg}" if tool else msg
+
+
 def _redact(value: object, limit: int = 400) -> str:
     """Strip ANSI codes and redact anything that looks like a credential."""
     text = _ANSI_RE.sub("", str(value or ""))
@@ -360,12 +382,15 @@ def learn_from_failure(
                     if record not in ev:
                         ev.append(record)
                 item["evidence"] = ev[:5]
+                item.setdefault("cause",
+                                cause_signature(error, tool_name))
                 merged = True
                 break
     if not merged:
         issues.append({
             "issue": error_clean[:200],
             "guidance": guidance,
+            "cause": cause_signature(error, tool_name),
             "evidence": evidence,
             "support": 1,
             "applied": 0, "confirmed": 0, "missed": 0,
@@ -738,7 +763,10 @@ def consolidate_learned() -> dict:
     today = datetime.now().date()
     dropped = 0
     changed = False
+    all_causes: set[str] = set()
     for tool in list(data):
+        if tool.startswith("_"):
+            continue                      # reserved (_meta), not a tool
         entry = data[tool]
         if not isinstance(entry, dict):
             del data[tool]
@@ -754,6 +782,11 @@ def consolidate_learned() -> dict:
                 dropped += 1
                 changed = True
                 continue
+            if not issue.get("cause"):
+                issue["cause"] = cause_signature(
+                    issue.get("issue", issue.get("guidance", "")), tool)
+                changed = True
+            all_causes.add(issue["cause"])
             guidance = str(issue.get("guidance", "")).strip()
             if not guidance or guidance in seen:
                 dropped += 1
@@ -785,6 +818,8 @@ def consolidate_learned() -> dict:
             dropped += len(kept) - ISSUES_PER_TOOL
             kept = kept[:ISSUES_PER_TOOL]
             changed = True
+        # cluster: same failure cause sits next to its siblings
+        kept.sort(key=lambda i: str(i.get("cause", "")))
         entry["issues"] = kept
     if len(data) > MAX_ENTRIES:
         newest = sorted(data, key=lambda t: str(data[t].get("updated", "")),
@@ -797,7 +832,150 @@ def consolidate_learned() -> dict:
             _save(data)
         except Exception as exc:  # noqa: BLE001
             print(f"[Learn] Consolidation save failed: {exc}")
-    return {"tools": len(data), "dropped": dropped}
+    real_tools = sum(1 for k in data if not k.startswith("_"))
+    return {"tools": real_tools, "dropped": dropped,
+            "causes": len(all_causes)}
+
+
+def _proven_fixes(data: dict) -> list[tuple[str, int, dict]]:
+    """(tool, index, issue) for issues that reached the proven bar."""
+    out: list[tuple[str, int, dict]] = []
+    for tool, entry in data.items():
+        if tool.startswith("_") or not isinstance(entry, dict):
+            continue
+        for idx, issue in enumerate(entry.get("issues") or []):
+            if not isinstance(issue, dict):
+                continue
+            if int(issue.get("confirmed", 0)) >= _CONFIRM_PROVEN:
+                out.append((tool, idx, issue))
+    return out
+
+
+def consolidate_learned_llm(force: bool = False) -> str:
+    """LLM-assisted deep clean: merge overlapping PROVEN fixes.
+
+    One model call proposes merges of duplicate/overlapping guidance the
+    mechanical pass can't see (different wording, same underlying fix).
+    Guarded like every other learning action:
+      * needs >= 2 proven fixes (nothing to merge below that),
+      * 24h cooldown persisted in `_meta.llm_consolidated_at` — consumed
+        BEFORE the chat call so a failing model can't cause a retry storm,
+      * every proposal is validated against the proven list it was shown
+        (1-based flattened indices); anything unexpected is dropped,
+      * any bad JSON or exception → cooldown only, zero data change.
+    """
+    data = _load()
+    proven = _proven_fixes(data)          # [(tool, idx_in_tool, issue)]
+    if len(proven) < 2:
+        return ""
+    meta = data.get("_meta") if isinstance(data.get("_meta"), dict) else {}
+    if not force:
+        last = str(meta.get("llm_consolidated_at", ""))
+        if last:
+            try:
+                age = (datetime.now() - datetime.fromisoformat(last)).days
+            except ValueError:
+                age = 999
+            if age < 1:
+                return ""
+    # consume the cooldown BEFORE the chat call (anti-retry-storm)
+    meta["llm_consolidated_at"] = datetime.now().isoformat(timespec="seconds")
+    data["_meta"] = meta
+    try:
+        _save(data)
+    except Exception:                     # noqa: BLE001
+        return ""
+
+    # display refs are 1-based positions in this exact list (the model
+    # only ever sees these numbers)
+    lines = [f"{tool} #{i + 1}: {str(issue.get('guidance', ''))[:160]}"
+             for i, (tool, _idx, issue) in enumerate(proven)]
+    prompt = (
+        "You maintain ADHITHIYA's learned-fix memory. Below are proven "
+        "fixes shown as \"position: tool — guidance\". Some describe "
+        "the SAME underlying fix with different wording. Propose merges: "
+        "groups of 2+ positions that should become ONE canonical fix. "
+        "Keep the most complete, actionable wording (you may lightly edit "
+        "for clarity). Only merge when they truly describe the same fix — "
+        "never merge different fixes.\n\n" + "\n".join(lines) +
+        '\n\nReply ONLY with JSON: {"merges":[{"keep":<position>,'
+        '"drop":[<position>,...],"guidance":"<canonical text>"}]}'
+    )
+    try:
+        from core.llm import chat
+        resp = chat([{"role": "user", "content": prompt}],
+                    max_tokens=1400, temp=0.0)
+        text = str(resp.get("text", ""))
+    except Exception as exc:              # noqa: BLE001
+        print(f"[Learn] LLM consolidation unavailable: {exc}")
+        return ""
+
+    try:
+        import json as _json
+        start_brace, end_brace = text.find("{"), text.rfind("}")
+        if start_brace == -1 or end_brace <= start_brace:
+            print("[Learn] LLM consolidation returned unparseable JSON "
+                  "— skipped.")
+            return ""
+        parsed = _json.loads(text[start_brace:end_brace + 1])
+        merges = parsed.get("merges")
+    except Exception:                     # noqa: BLE001
+        print("[Learn] LLM consolidation returned unparseable JSON "
+              "— skipped.")
+        return ""
+    if not isinstance(merges, list) or not merges:
+        print("[Learn] LLM consolidation returned unparseable JSON "
+              "— skipped.")
+        return ""
+
+    refs = {i + 1: (tool, idx, issue)
+            for i, (tool, idx, issue) in enumerate(proven)}
+    merged = 0
+    drop_ids: set[int] = set()
+    for spec in merges:
+        if not isinstance(spec, dict):
+            continue
+        keep_ref = spec.get("keep")
+        drop = spec.get("drop")
+        guidance = str(spec.get("guidance", "")).strip()
+        if (not isinstance(keep_ref, int) or keep_ref not in refs
+                or not isinstance(drop, list) or not drop or not guidance):
+            continue
+        drop_refs = [r for r in drop if isinstance(r, int)]
+        if len(drop_refs) != len(drop) or any(r not in refs
+                                              for r in drop_refs):
+            continue
+        keep_issue = refs[keep_ref][2]
+        group = [keep_issue] + [refs[r][2] for r in drop_refs]
+        # safe merge semantics: confidence never inflates
+        keep_issue["guidance"] = guidance[:600]
+        keep_issue["confirmed"] = min(int(x.get("confirmed", 0))
+                                      for x in group)
+        keep_issue["applied"] = sum(int(x.get("applied", 0)) for x in group)
+        keep_issue["missed"] = sum(int(x.get("missed", 0)) for x in group)
+        keep_issue["support"] = sum(int(x.get("support", 0)) for x in group)
+        keep_issue["updated"] = datetime.now().strftime("%Y-%m-%d")
+        for r in drop_refs:
+            drop_ids.add(id(refs[r][2]))
+        merged += 1
+
+    if not merged:
+        return ""
+    # remove folded issues by object identity (never trust shifting
+    # indices); emptied tool entries stay for consolidate_learned to prune
+    for tool, entry in data.items():
+        if tool.startswith("_") or not isinstance(entry, dict):
+            continue
+        issues = entry.get("issues")
+        if isinstance(issues, list):
+            entry["issues"] = [i for i in issues if id(i) not in drop_ids]
+    try:
+        _save(data)
+    except Exception as exc:              # noqa: BLE001
+        print(f"[Learn] LLM consolidation save failed: {exc}")
+        return ""
+    return (f"consolidation applied: merged {merged} duplicate proven "
+            f"fix(es) into canonical notes.")
 
 
 # ── human-readable digest (/learned command) ─────────────────────────────────
@@ -806,6 +984,7 @@ def summarize_learned() -> str:
     """Spoken/text digest of what has been learned (transparency command)."""
     data = _load()
     fixes = proven = retired = 0
+    causes: set[str] = set()
     proven_rows: list[str] = []
     for tool, entry in data.items():
         if not isinstance(entry, dict):
@@ -816,6 +995,8 @@ def summarize_learned() -> str:
             if not _safe_guidance(str(issue.get("guidance", ""))):
                 continue
             fixes += 1
+            causes.add(str(issue.get("cause") or cause_signature(
+                issue.get("issue", ""), tool)))
             confirmed = int(issue.get("confirmed", 0))
             missed = int(issue.get("missed", 0))
             if confirmed >= _CONFIRM_PROVEN:
@@ -836,6 +1017,8 @@ def summarize_learned() -> str:
              + (f", and {recipe_n} proven task recipes." if recipe_n else ".")]
     for row in proven_rows:
         lines.append(f"Proven — {row}.")
+    if fixes > 1 and len(causes) > 1:
+        lines.append(f"Grouped into {len(causes)} distinct failure causes.")
     return " ".join(lines)
 
 
@@ -868,6 +1051,8 @@ def learned_entries() -> list[dict]:
                 "proven": confirmed >= _CONFIRM_PROVEN,
                 "retired": missed >= _STRIKE_LIMIT and confirmed == 0,
                 "updated": str(issue.get("updated", "")),
+                "cause": str(issue.get("cause") or cause_signature(
+                    issue.get("issue", ""), tool)),
             })
     return out
 

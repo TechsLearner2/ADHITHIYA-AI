@@ -71,6 +71,8 @@ Config (config/api_keys.json):
 
 from __future__ import annotations
 
+from core.log import log
+
 import base64
 import json
 import platform
@@ -256,10 +258,10 @@ def prewarm_local() -> bool:
             # is a daemon, so however long it takes, startup is never blocked.
             with _req.urlopen(req, timeout=300.0) as r:
                 r.read()
-            print(f"[LLM] Local model {chat_model()!r} is warm "
+            log(f"[LLM] Local model {chat_model()!r} is warm "
                   f"(kept for {_keep_alive()}).")
         except Exception as e:  # noqa: BLE001 — warming is best-effort
-            print(f"[LLM] Local pre-warm skipped: {e}")
+            log(f"[LLM] Local pre-warm skipped: {e}")
         finally:
             _mark_local_busy(-1)
 
@@ -564,6 +566,30 @@ def _local_unreachable(err: Exception) -> bool:
     return any(k in text for k in ("timeout", "connection", "connect", "refused"))
 
 
+def _is_transient(err: Exception) -> bool:
+    """Rate limits, 5xx and dropped connections — worth a local fallback.
+
+    Auth/config errors (401/403/400 and their message tells) are
+    deliberately NOT transient: the user must hear them, not a
+    substitute answer from a different brain.
+    """
+    code = getattr(err, "status_code", None) or getattr(err, "code", None)
+    try:
+        code = int(code)
+    except (TypeError, ValueError):
+        code = 0
+    if code in (401, 403, 400):
+        return False
+    if code in (408, 429, 500, 502, 503, 504):
+        return True
+    if isinstance(err, (ConnectionError, TimeoutError)):
+        return True
+    text = (type(err).__name__ + " " + str(err)).lower()
+    return any(k in text for k in (
+        "timeout", "timed out", "connection", "reset",
+        "temporarily", "rate limit", "overloaded"))
+
+
 def _client():
     p = provider()
     if p == UNCONFIGURED_PROVIDER:
@@ -636,7 +662,7 @@ def _builtin_chat(messages: list[dict], tools: list[dict] | None = None,
                 return out
             print("[LLM] Cloud brain returned an empty answer — falling back locally.")
         except Exception as e:  # noqa: BLE001
-            print(f"[LLM] Cloud brain unavailable ({e}) — falling back to "
+            log(f"[LLM] Cloud brain unavailable ({e}) — falling back to "
                   "the local built-in brain.")
     try:
         builtin_brain.ensure_server()
@@ -697,7 +723,7 @@ def _builtin_chat(messages: list[dict], tools: list[dict] | None = None,
         # Empty reply: give the brain one plain re-ask before giving up.
         if attempt < tries - 1:
             continue
-    print(f"[LLM] Built-in brain returned nothing after {tries} tries.")
+    log(f"[LLM] Built-in brain returned nothing after {tries} tries.")
     return {"text": "", "tool_calls": []}
 
 
@@ -836,7 +862,7 @@ def _hybrid_cloud_turn(messages: list[dict], tools: list[dict] | None = None,
             except Exception as e:  # noqa: BLE001
                 last_err = e
                 if _model_unavailable(e):
-                    print(f"[LLM] Hybrid cloud model {model_id!r} unavailable — next…")
+                    log(f"[LLM] Hybrid cloud model {model_id!r} unavailable — next…")
                     break
                 if use_tools and _tools_unsupported(e):
                     continue
@@ -880,14 +906,14 @@ def chat(messages: list[dict], tools: list[dict] | None = None,
             except Exception as e:  # noqa: BLE001
                 last_err = e
                 if _model_unavailable(e):
-                    print(f"[LLM] Model {model_id!r} unavailable — trying next…")
+                    log(f"[LLM] Model {model_id!r} unavailable — trying next…")
                     break   # next model
                 if use_tools and _tools_unsupported(e):
-                    print(f"[LLM] Model {model_id!r} can't use tools — retrying without.")
+                    log(f"[LLM] Model {model_id!r} can't use tools — retrying without.")
                     continue  # next pass (no tools)
                 if provider() == "local" and _local_unreachable(e):
                     detail = f"{type(e).__name__}: {str(e)[:160]}"
-                    print(f"[LLM] Local chat failed — {detail}")
+                    log(f"[LLM] Local chat failed — {detail}")
                     raise RuntimeError(
                         "Ollama isn't answering (" + detail + "). Make sure "
                         "the Ollama app is open and a model is pulled (e.g. "
@@ -896,12 +922,20 @@ def chat(messages: list[dict], tools: list[dict] | None = None,
                     ) from e
                 if provider() == "gateway" and _local_unreachable(e):
                     detail = f"{type(e).__name__}: {str(e)[:160]}"
-                    print(f"[LLM] Gateway chat failed — {detail}")
+                    log(f"[LLM] Gateway chat failed — {detail}")
                     raise RuntimeError(
                         f"Couldn't reach the gateway at {gateway_base_url()} "
                         f"({detail}). Make sure FreeLLMAPI (or your "
                         "OpenAI-compatible gateway) is running, then try again."
                     ) from e
+                if _is_transient(e):
+                    # B8 — rate limit / 5xx / dropped connection: the whole
+                    # endpoint is unhappy, so trying the next model won't
+                    # help; answer from the built-in brain instead.
+                    log(f"[LLM] Transient chat failure "
+                        f"({type(e).__name__}) — falling back to the "
+                        "built-in brain.")
+                    return _builtin_chat(messages, tools, max_tokens, temp)
                 raise
             finally:
                 if _local_req:
@@ -930,7 +964,123 @@ def chat(messages: list[dict], tools: list[dict] | None = None,
                 "to `~/.adhithiya/config/api_keys.json` with a model ID "
                 "supported by your gateway."
             ) from last_err
+    # B8 — transient cloud failures (rate limit, 5xx, dropped conn)
+    # fall back to the built-in brain instead of killing the turn; auth
+    # and config errors keep raising so the user hears the real cause.
+    if last_err is not None and _is_transient(last_err):
+        log(f"[LLM] Transient chat failure ({type(last_err).__name__}) — "
+            "falling back to the built-in brain.")
+        return _builtin_chat(messages, tools, max_tokens, temp)
     raise (last_err or RuntimeError("no chat model available"))
+
+
+def chat_stream(messages: list[dict], tools: list[dict] | None = None,
+                max_tokens: int | None = None, temp: float | None = None):
+    """Stream a chat completion.
+
+    Yields {"delta": str} chunks as they arrive, then exactly ONE
+    authoritative final dict {"text": str, "tool_calls": [...]} (same
+    shape as chat()). Any failure — unsupported backend, model ladder
+    miss, mid-stream error — falls back to non-streaming chat(); the
+    final yield is always present and always correct.
+    """
+    if provider() == "builtin":
+        yield _builtin_chat(messages, tools, max_tokens, temp)
+        return
+
+    try:
+        client = _client()
+    except Exception:                     # noqa: BLE001
+        yield chat(messages, tools, max_tokens, temp)
+        return
+
+    passes = [True] if not tools else [True, False]
+    last_err: Exception | None = None
+    for model_id in _chat_models():
+        for use_tools in passes:
+            kwargs: dict = {
+                "model": model_id,
+                "messages": _local_no_think_messages(messages),
+                "temperature": temperature() if temp is None else temp,
+                "stream": True,
+            }
+            if use_tools and tools:
+                kwargs["tools"] = tools
+                kwargs["tool_choice"] = "auto"
+            if max_tokens:
+                kwargs["max_tokens"] = max_tokens
+
+            _local_req = provider() == "local"
+            if _local_req:
+                _mark_local_busy(1)
+            got_delta = False
+            content_parts: list[str] = []
+            tc_acc: dict = {}
+            try:
+                comp = client.chat.completions.create(**kwargs)
+                for chunk in comp:
+                    if not getattr(chunk, "choices", None):
+                        continue
+                    delta = getattr(chunk.choices[0], "delta", None)
+                    if delta is None:
+                        continue
+                    piece = getattr(delta, "content", None) or ""
+                    if piece:
+                        got_delta = True
+                        content_parts.append(piece)
+                        yield {"delta": piece}
+                    for tcd in (getattr(delta, "tool_calls", None) or []):
+                        idx = getattr(tcd, "index", 0) or 0
+                        slot = tc_acc.setdefault(
+                            idx, {"id": "", "name": "", "arguments": ""})
+                        if getattr(tcd, "id", None):
+                            slot["id"] = tcd.id
+                        fn = getattr(tcd, "function", None)
+                        if fn is not None:
+                            if getattr(fn, "name", None):
+                                slot["name"] = fn.name
+                            if getattr(fn, "arguments", None):
+                                slot["arguments"] += fn.arguments
+                # completed cleanly — assemble the authoritative final
+                tool_calls = []
+                for idx in sorted(tc_acc):
+                    slot = tc_acc[idx]
+                    try:
+                        args = json.loads(slot["arguments"] or "{}")
+                    except (json.JSONDecodeError, TypeError):
+                        args = {}
+                    tool_calls.append({
+                        "id": slot["id"] or f"call_{idx}",
+                        "name": slot["name"],
+                        "arguments": args,
+                    })
+                text = _strip_think("".join(content_parts)).strip()
+                yield {"text": text, "tool_calls": tool_calls}
+                return
+            except Exception as e:         # noqa: BLE001
+                last_err = e
+                if got_delta:
+                    # partial text already shown — recover the full answer
+                    # through the normal ladder; its final yield replaces
+                    # the live bubble
+                    break
+                if not _model_unavailable(e):
+                    # same policy as chat(): a hard error stops this ladder
+                    break
+                log(f"[LLM] Stream model {model_id!r} unavailable — trying next…")
+                continue
+            finally:
+                if _local_req:
+                    _mark_local_busy(-1)
+        else:
+            continue                       # inner loop completed normally
+        break                              # hard error / mid-stream failure
+
+    # fallback: non-streaming path owns its ladder, retries and errors
+    if last_err is not None:
+        log(f"[LLM] Streaming failed ({type(last_err).__name__}: "
+            f"{str(last_err)[:120]}) — retrying non-streaming.")
+    yield chat(messages, tools, max_tokens, temp)
 
 
 def chat_with_image(prompt: str, image_bytes: bytes, mime: str = "image/png") -> str:
@@ -1059,10 +1209,11 @@ def _transcribe_local(wav_bytes: bytes) -> str:
         if cls is None:
             from openai import OpenAI as cls
         client = cls(api_key=groq_key, base_url=GROQ_BASE_URL,
-                     max_retries=2, timeout=60.0)
+                     max_retries=1, timeout=15.0)
         resp = client.audio.transcriptions.create(
             model=GROQ_STT_MODEL,
             file=("audio.wav", wav_bytes, "audio/wav"),
+            timeout=12.0,   # interactive STT: fail over fast, never hang
         )
         return (resp.text or "").strip()
 
@@ -1084,11 +1235,12 @@ def transcribe_wav(wav_bytes: bytes) -> str:
             resp = client.audio.transcriptions.create(
                 model=model_id,
                 file=("audio.wav", wav_bytes, "audio/wav"),
+                timeout=12.0,   # interactive STT: fail over fast
             )
         except Exception as e:  # noqa: BLE001
             last_err = e
             if _model_unavailable(e):
-                print(f"[LLM] STT model {model_id!r} unavailable — trying next…")
+                log(f"[LLM] STT model {model_id!r} unavailable — trying next…")
                 continue
             raise
         return (resp.text or "").strip()
@@ -1122,6 +1274,7 @@ def tts_wav(text: str) -> bytes:
                 voice=tts_voice(),
                 input=text,
                 response_format="wav",
+                timeout=30.0,
             )
         except Exception:
             resp = client.audio.speech.create(
@@ -1129,6 +1282,7 @@ def tts_wav(text: str) -> bytes:
                 voice=tts_voice(),
                 input=text,
                 response_format="wav",
+                timeout=30.0,
             )
         data = getattr(resp, "content", None)
         if data is None:
@@ -1201,21 +1355,37 @@ def _concat_wavs(wavs: list[bytes]) -> bytes:
 
 
 def _orpheus_tts(text: str) -> bytes:
-    """Groq Orpheus TTS → WAV bytes (200-char chunks stitched together)."""
+    """Groq Orpheus TTS → WAV bytes (200-char chunks stitched together).
+
+    Chunks are independent API calls — synthesise them concurrently
+    (bounded) instead of paying N sequential round-trips; map() keeps
+    the original order for stitching.
+    """
+    from concurrent.futures import ThreadPoolExecutor
+
     client = _client()
     voice = model("groq_tts_voice") or GROQ_TTS_VOICE
-    wavs: list[bytes] = []
-    for chunk in _chunk_text(text, 200):
+    chunks = _chunk_text(text, 200)
+    if not chunks:
+        raise ValueError("no text to synthesise")
+
+    def _one(chunk: str) -> bytes:
         resp = client.audio.speech.create(
             model=GROQ_TTS_MODEL,
             voice=voice,
             input=chunk,
             response_format="wav",
+            timeout=30.0,   # per-chunk bound; sentence-sized inputs
         )
         data = getattr(resp, "content", None)
         if data is None:
             data = resp.read()
-        wavs.append(bytes(data))
+        return bytes(data)
+
+    if len(chunks) == 1:
+        return _one(chunks[0])
+    with ThreadPoolExecutor(max_workers=min(4, len(chunks))) as pool:
+        wavs = list(pool.map(_one, chunks))
     return _concat_wavs(wavs)
 
 

@@ -2208,6 +2208,7 @@ class AudioDiagnosticsPanel(QWidget):
     voice_refresh = pyqtSignal()
     busy_changed = pyqtSignal(bool)
     device_changed = pyqtSignal(object)
+    output_device_changed = pyqtSignal(object)
     calibration_changed = pyqtSignal(int)
     closed = pyqtSignal()
 
@@ -2215,7 +2216,7 @@ class AudioDiagnosticsPanel(QWidget):
         super().__init__(parent)
         self.setWindowTitle("Audio diagnostics")
         self.setObjectName("AudioDiagnosticsPanel")
-        self.setFixedSize(430, 430)
+        self.setFixedSize(430, 480)
         self._stream_stop = threading.Event()
         self._stream_thread = None
         self._busy = False
@@ -2246,8 +2247,12 @@ class AudioDiagnosticsPanel(QWidget):
         lay.addWidget(heading)
         self._device = QComboBox()
         self._device.setToolTip("Input device used by diagnostics and voice mode")
-        lay.addWidget(QLabel("INPUT DEVICE"))
+        lay.addWidget(QLabel("INPUT DEVICE (MICROPHONE)"))
         lay.addWidget(self._device)
+        self._device_out = QComboBox()
+        self._device_out.setToolTip("Speaker used for TTS playback and tests")
+        lay.addWidget(QLabel("OUTPUT DEVICE (SPEAKER)"))
+        lay.addWidget(self._device_out)
         self._level = QProgressBar()
         self._level.setRange(0, 100)
         self._level.setValue(0)
@@ -2299,38 +2304,84 @@ class AudioDiagnosticsPanel(QWidget):
         data = self._device.currentData()
         return data if data is not None else None
 
+    @property
+    def selected_output_device(self):
+        data = self._device_out.currentData()
+        return data if data is not None else None
+
     def _populate_devices(self):
+        """Fill both device combos.
+
+        Identity is the device NAME (stable across replugs); legacy
+        numeric configs still resolve by index on first load. Entry 0 is
+        always "System default" (None).
+
+        Signals are blocked for the whole refill: a re-populate must not
+        fire the change handlers (they would save "None" over the user's
+        configured device).
+        """
+        self._device.blockSignals(True)
+        self._device_out.blockSignals(True)
         self._device.clear()
+        self._device_out.clear()
         try:
             import sounddevice as sd
             devices = sd.query_devices()
-            configured = None
+            cfg_in = cfg_out = None
             try:
-                from memory.config_manager import get_audio_input_device
-                configured = get_audio_input_device()
+                from memory.config_manager import (get_audio_input_device,
+                                                  get_audio_output_device)
+                cfg_in = get_audio_input_device()
+                cfg_out = get_audio_output_device()
             except Exception:
                 pass
-            selected = -1
-            for index, info in enumerate(devices):
-                if int(info.get("max_input_channels", 0)) <= 0:
-                    continue
-                name = str(info.get("name", f"Input {index}"))
-                self._device.addItem(f"{index}: {name}", index)
-                if configured is not None and (configured == index or configured == name):
-                    selected = self._device.count() - 1
-            if selected >= 0:
-                self._device.setCurrentIndex(selected)
+
+            def _fill(combo, configured, want_input):
+                combo.addItem("System default", None)
+                selected = 0
+                for index, info in enumerate(devices):
+                    channels = int(info.get(
+                        "max_input_channels" if want_input
+                        else "max_output_channels", 0))
+                    if channels <= 0:
+                        continue
+                    name = str(info.get("name", f"Device {index}"))
+                    # stable identity = NAME; legacy ints still resolve
+                    combo.addItem(f"{index}: {name} ({channels}ch)", name)
+                    if configured is not None and (
+                            configured == name or configured == index):
+                        selected = combo.count() - 1
+                combo.setCurrentIndex(selected)
+
+            _fill(self._device, cfg_in, True)
+            _fill(self._device_out, cfg_out, False)
             self._device.currentIndexChanged.connect(self._device_changed)
+            self._device_out.currentIndexChanged.connect(self._output_changed)
         except Exception as exc:
-            self._device.addItem("Default input device", None)
+            self._device.addItem("System default", None)
+            self._device_out.addItem("System default", None)
             self._result.setText(f"Audio devices unavailable: {exc}")
+        finally:
+            self._device.blockSignals(False)
+            self._device_out.blockSignals(False)
 
     def _device_changed(self):
         self.device_changed.emit(self.selected_device)
-        self._result.setText("Input changed. Restart the assistant to use it for live listening.")
+        self._result.setText(
+            "Microphone changed — applied live (no restart needed).")
         try:
             from memory.config_manager import save_audio_input_device
             save_audio_input_device(self.selected_device)
+        except Exception:
+            pass
+
+    def _output_changed(self):
+        self.output_device_changed.emit(self.selected_output_device)
+        self._result.setText(
+            "Speaker changed — applies to the next spoken answer.")
+        try:
+            from memory.config_manager import save_audio_output_device
+            save_audio_output_device(self.selected_output_device)
         except Exception:
             pass
 
@@ -2460,7 +2511,8 @@ class AudioDiagnosticsPanel(QWidget):
             import sounddevice as sd
             t = np.linspace(0, 0.35, int(24000 * 0.35), endpoint=False)
             tone = (0.15 * np.sin(2 * np.pi * 440 * t)).astype(np.float32)
-            sd.play(tone, samplerate=24000)
+            sd.play(tone, samplerate=24000,
+                    device=self.selected_output_device)
             sd.wait()
             self.result_changed.emit("Speaker test played. No audio was saved.")
             del tone, t
@@ -2588,6 +2640,7 @@ class MainWindow(QMainWindow):
         self.on_agent_approve = None
         self.on_agent_reject = None
         self.audio_input_device = _cfg.get("audio_input_device")
+        self.audio_output_device = _cfg.get("audio_output_device")
 
         central = QWidget()
         central.setStyleSheet(f"background: {C.BG};")
@@ -2678,6 +2731,7 @@ class MainWindow(QMainWindow):
         self._audio_panel.hide()
         self._audio_panel.closed.connect(self._audio_panel_closed)
         self._audio_panel.device_changed.connect(self._set_audio_input_device)
+        self._audio_panel.output_device_changed.connect(self._set_audio_output_device)
         self._audio_panel.calibration_changed.connect(self._set_voice_activity_threshold)
         self._setup_tray()
         self._update_autostart_btn(self._check_autostart())
@@ -3162,6 +3216,9 @@ class MainWindow(QMainWindow):
 
     def _set_audio_input_device(self, device):
         self.audio_input_device = device
+
+    def _set_audio_output_device(self, device):
+        self.audio_output_device = device
 
     def _set_voice_activity(self, active: bool):
         self.hud.voice_detected = bool(active)
@@ -4356,6 +4413,10 @@ class AdhithiyaUI:
     @property
     def audio_input_device(self):
         return self._win.audio_input_device
+
+    @property
+    def audio_output_device(self):
+        return self._win.audio_output_device
 
     def show_agent_result(self, result) -> None:
         self._win._agent_result_sig.emit(result)

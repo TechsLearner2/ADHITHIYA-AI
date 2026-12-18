@@ -226,7 +226,14 @@ def _read_json(path: Path) -> dict:
     except Exception:
         pass
     # Primary missing or corrupt (e.g. crash mid-write from an old build) —
-    # fall back to the last-known-good backup written on every save.
+    # quarantine the corrupt file as `.corrupt` (evidence for diagnosis;
+    # the next save then starts from a clean slate) and fall back to the
+    # last-known-good backup written on every save.
+    if path.exists():
+        try:
+            path.replace(path.with_name(path.name + ".corrupt"))
+        except OSError:
+            pass
     bak = path.with_name(path.name + ".bak")
     try:
         data = json.loads(bak.read_text(encoding="utf-8"))
@@ -324,6 +331,56 @@ def get_audio_input_device():
     """Return the configured sounddevice input index/name, if any."""
     value = load_api_keys().get("audio_input_device")
     return value if isinstance(value, (int, str)) and not isinstance(value, bool) else None
+
+
+def get_audio_output_device():
+    """Return the configured sounddevice output index/name, if any."""
+    value = load_api_keys().get("audio_output_device")
+    return value if isinstance(value, (int, str)) and not isinstance(value, bool) else None
+
+
+def save_audio_output_device(device) -> None:
+    """Persist the chosen speaker (index or stable name); None = default."""
+    try:
+        data = load_api_keys()
+        if device is None:
+            data.pop("audio_output_device", None)
+        else:
+            data["audio_output_device"] = device
+        _atomic_save(data)
+    except Exception:            # noqa: BLE001 - selection must never crash
+        pass
+
+
+def get_barge_in() -> bool:
+    """Barge-in: cancel a spoken answer with your own voice (B1).
+
+    Default ON; set `"barge_in": false` in api_keys.json to require the
+    stop button / ESC instead. The mic-loop threshold sits well above
+    normal speech so the assistant's own speaker output doesn't
+    self-interrupt (no AEC on the capture path).
+    """
+    try:
+        data = load_api_keys()
+    except Exception:        # noqa: BLE001
+        return True
+    v = data.get("barge_in", True)
+    if isinstance(v, bool):
+        return v
+    return str(v).strip().lower() in {"true", "yes", "1", "on"}
+
+
+def get_end_silence_ms() -> int | None:
+    """Return the end-of-speech trailing-silence budget in ms, if set.
+
+    Controls how long the mic loop waits after the last voiced chunk
+    before finalising an utterance (adaptive around this base value).
+    """
+    value = load_api_keys().get("end_silence_ms")
+    if isinstance(value, int) and not isinstance(value, bool) \
+            and 300 <= value <= 2000:
+        return value
+    return None
 
 
 def get_voice_activity_threshold() -> int | None:

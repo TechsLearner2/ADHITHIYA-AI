@@ -69,6 +69,7 @@ from memory.adaptive_learning import (
     learn_from_user_text, record_tool_outcome, format_learning_for_prompt,
     format_tool_stats_for_prompt,
 )
+from core.log import log, log_error
 from memory.self_learning import (
     learn_from_failure, format_learned_for_prompt, attach_learned_fix,
     note_execution_outcome, format_recipes_for_prompt, summarize_learned,
@@ -174,6 +175,8 @@ class _VoiceActivityDetector:
         self._noise_rms = 120.0
         self._candidate_frames = 0
         self._calibrated_threshold = calibrated_threshold
+        self.last_threshold = 400.0   # last decision threshold (for
+                                      # adaptive end-of-silence)
 
     def reset(self):
         self._candidate_frames = 0
@@ -189,13 +192,45 @@ class _VoiceActivityDetector:
         floor = float(configured) if configured else 400.0
         noise_multiplier = 1.35 if configured else 1.7
         threshold = max(floor, self._noise_rms * noise_multiplier)
+        self.last_threshold = threshold
         if rms >= threshold:
-            self._candidate_frames = min(2, self._candidate_frames + 1)
-            return self._candidate_frames >= 2
+            # A user-calibrated threshold is trusted immediately (one
+            # ~64 ms frame); the auto noise-floor path keeps its 2-frame
+            # confirmation so ambient noise doesn't open the mic early.
+            need = 1 if configured else 2
+            self._candidate_frames = min(need, self._candidate_frames + 1)
+            return self._candidate_frames >= need
 
         self._candidate_frames = 0
         self._noise_rms = min(4000.0, self._noise_rms * 0.96 + min(rms, threshold) * 0.04)
         return False
+
+
+def _split_for_tts(text: str) -> list[str]:
+    """Split an answer into speakable sentences.
+
+    TTS is the slowest stage — synthesising sentence-by-sentence lets the
+    first sentence play while the rest is still generating (A1). Long
+    unpunctuated strings stay whole (the synthesizers chunk internally).
+    """
+    import re
+    parts = [part.strip() for part in
+             re.split(r"(?<=[.!?…])\s+", (text or "").strip()) if part.strip()]
+    return parts or [text]
+
+
+def _end_silence_seconds(last_rms: float, speech_threshold: float,
+                         configured_ms: int | None = None) -> float:
+    """Trailing silence before an utterance is finalised.
+
+    Quick cut (~0.55 s) after a strong, clean stop; the full budget
+    (~0.85 s) is kept when the last voiced frame was near the threshold
+    — a fading/trailing word that would otherwise be chopped mid-syllable.
+    `configured_ms` (end_silence_ms) overrides the base when set.
+    """
+    base = (configured_ms / 1000.0) if configured_ms else 0.55
+    fading = last_rms < max(speech_threshold * 1.6, speech_threshold + 120)
+    return min(base + 0.30, 1.0) if fading else base
 
 
 def _get_api_key() -> str:
@@ -956,12 +991,23 @@ class AdhithiyaAssistant:
                         learn_from_failure, name, args, str(error)
                     )
                 except Exception as exc:  # noqa: BLE001
-                    print(f"[Learn] background research error: {exc}")
+                    log(f"[Learn] background research error: {exc}")
                     return
                 if not guidance:
                     self.ui.write_log(f"LEARN: no verified fix was found or saved for '{name}'.")
                     return
                 self.ui.write_log(f"LEARN: evidence-backed guidance saved for '{name}'.")
+                # Live dashboard: push the new fix to any connected phone.
+                if self._dashboard:
+                    try:
+                        asyncio.create_task(self._dashboard.broadcast({
+                            "type": "learn",
+                            "tool": name,
+                            "text": f"New verified fix for {name}: "
+                                    f"{guidance[:140]}",
+                        }))
+                    except Exception:   # noqa: BLE001 - broadcast is cosmetic
+                        pass
                 # Auto-execute: one learned-fix retry per tool per session.
                 if self.ui.muted or name in self._auto_retried:
                     return
@@ -1001,6 +1047,21 @@ class AdhithiyaAssistant:
             self.ui.write_log(f"[Learned] {digest}")
             self.speak(digest)
             return
+        if lowered in {"/help", "/commands", "/?"}:
+            # Discoverability: nothing listed the local commands before.
+            self.ui.write_log(f"You: {stripped}")
+            help_text = (
+                "Local commands: /help (this list), "
+                "/learned or /fixes (what I've learned), "
+                "/recipes (verified task recipes), "
+                "/agent status, /agent reset, /agent plan <goal>, "
+                "/pause, /mute, /stop, /voice, /brain, /chat brain, "
+                "/chat api, /lang, /pin, /pair, /forget, /clear, "
+                "/forget <phrase>, /commands, /help."
+            )
+            self.ui.write_log(f"[Help] {help_text}")
+            self.speak(help_text)
+            return
         if lowered in {"/agent status", "/agent reset"} or lowered.startswith("/agent plan "):
             self.ui.write_log(f"You: {stripped}")
             if lowered == "/agent status":
@@ -1026,7 +1087,7 @@ class AdhithiyaAssistant:
             try:
                 answer = await self._chat_turn(stripped)
             except Exception as e:
-                print(f"[ADHITHIYA] Turn error: {e}")
+                log(f"[ADHITHIYA] Turn error: {e}")
                 self.ui.write_log(f"ERR: {e}")
                 answer = ("Sorry — I hit a problem reaching the AI brain. "
                           "Check your connection and try again.")
@@ -1064,6 +1125,13 @@ class AdhithiyaAssistant:
             self.ui.set_state("SPEAKING")
         elif not self.ui.muted:
             self.ui.set_state("LISTENING")
+        try:
+            if self._dashboard:
+                asyncio.create_task(self._dashboard.broadcast(
+                    {"type": "state",
+                     "state": "speaking" if value else "idle"}))
+        except Exception:                # noqa: BLE001
+            pass
 
     def interrupt(self) -> None:
         """Stop ADHITHIYA mid-speech: drain queued audio and open mic immediately."""
@@ -1564,29 +1632,26 @@ class AdhithiyaAssistant:
         self.ui.write_log(f"VOICE: {message}")
 
     def _mic_loop(self) -> None:
-        """Background thread: capture mic PCM, detect speech, transcribe, and
-        hand finished transcripts to the async conversation loop."""
+        """Capture mic audio, run the voice gate/VAD, and hand finished
+        transcripts to the async conversation loop.
+
+        Outer reopen loop: applies input-device changes live, falls back
+        to the system default when a device vanishes (hotplug), and
+        reopens on stream errors instead of dying until restart.
+        """
         loop = self._loop
-        try:
-            stream = sd.InputStream(
+
+        def _open_mic(device):
+            st = sd.InputStream(
                 samplerate=SEND_SAMPLE_RATE,
                 channels=CHANNELS,
                 dtype="int16",
                 blocksize=0,
                 latency="low",
-                device=getattr(self.ui, "audio_input_device", None),
+                device=device,
             )
-            stream.start()
-        except Exception as e:
-            print(f"[ADHITHIYA] ❌ Mic: {e}")
-            return
-
-        buf = bytearray()
-        in_speech = False
-        last_speech = time.monotonic()
-        vad = _VoiceActivityDetector(
-            getattr(self.ui, "voice_activity_threshold", None)
-        )
+            st.start()
+            return st
 
         def _rms(b: bytes) -> float:
             if not b:
@@ -1600,75 +1665,175 @@ class AdhithiyaAssistant:
             except Exception:
                 return 0.0
 
+        buf = bytearray()
+        in_speech = False
+        last_speech = time.monotonic()
+        last_rms = 0.0
         try:
-            while True:
-                chunk, _overflowed = stream.read(CHUNK_SIZE)
-                with self._speaking_lock:
-                    speaking = self._is_speaking
-                if speaking or self.ui.muted or self._phone_active:
-                    buf.clear()
-                    if in_speech:
-                        loop.call_soon_threadsafe(self.ui.set_voice_activity, False)
-                    in_speech = False
-                    vad.reset()
-                    continue
+            from memory.config_manager import get_end_silence_ms
+            _cfg_silence = get_end_silence_ms()
+        except Exception:        # noqa: BLE001
+            _cfg_silence = None
+        vad = _VoiceActivityDetector(
+            getattr(self.ui, "voice_activity_threshold", None)
+        )
 
-                data = chunk.tobytes()
-                decision = None
+        opened_device = object()          # sentinel — nothing opened yet
+        disabled_device = None            # a device that failed to open
+        disabled_at = 0.0
+        try:
+            from memory.config_manager import get_barge_in
+            barge_enabled = get_barge_in()
+        except Exception:        # noqa: BLE001
+            barge_enabled = True
+        barge_since: float | None = None
+        while True:
+            want = getattr(self.ui, "audio_input_device", None)
+            if want == disabled_device:
+                # broken right now → use the system default, but retry
+                # the real device after a minute (likely replugged)
+                if time.monotonic() - disabled_at > 60.0:
+                    disabled_device = None
+                else:
+                    want = None
+            try:
+                stream = _open_mic(want)
+                opened_device = want
+            except Exception as e:
+                if want is not None:
+                    disabled_device, disabled_at = want, time.monotonic()
+                    try:
+                        loop.call_soon_threadsafe(
+                            self.ui.write_log,
+                            f"SYS: Mic '{want}' unavailable ({e}) — "
+                            "falling back to the system default.")
+                    except Exception:      # noqa: BLE001
+                        pass
+                    continue
+                print(f"[ADHITHIYA] ❌ Mic: {e}")
                 try:
-                    decision = self._voice_gate.process_audio(data)
-                except (TypeError, ValueError, RuntimeError) as exc:
                     loop.call_soon_threadsafe(
-                        self._on_voice_gate_notice, f"Voice gate stopped audio: {exc}")
-                if decision and decision.message:
-                    loop.call_soon_threadsafe(self._on_voice_gate_notice, decision.message)
-                if decision and decision.state == "verified":
-                    _who = f"it's you, {self._owner_name}" if self._owner_name else "it's you"
-                    loop.call_soon_threadsafe(
-                        self._on_voice_gate_notice, f"Voice matched — {_who}.")
-                if decision is None or not decision.accepted:
-                    if in_speech:
-                        loop.call_soon_threadsafe(self.ui.set_voice_activity, False)
-                    in_speech = False
-                    buf.clear()
-                    vad.reset()
-                    continue
+                        self.ui.write_log,
+                        f"ERR: Microphone unavailable: {e}. Retrying in 5s…")
+                except Exception:          # noqa: BLE001
+                    pass
+                time.sleep(5)
+                continue
 
-                if vad.is_speech(
-                    _rms(data), in_speech,
-                    getattr(self.ui, "voice_activity_threshold", None),
-                ):
-                    if not in_speech:
+            try:
+                while True:
+                    if getattr(self.ui, "audio_input_device", None) != opened_device:
+                        break          # device changed in settings → reopen
+                    chunk, _overflowed = stream.read(CHUNK_SIZE)
+                    with self._speaking_lock:
+                        speaking = self._is_speaking
+                    if speaking or self.ui.muted or self._phone_active:
                         buf.clear()
-                        in_speech = True
-                        loop.call_soon_threadsafe(self.ui.set_voice_activity, True)
-                    buf.extend(data)
-                    last_speech = time.monotonic()
-                elif in_speech:
-                    buf.extend(data)
-                    if time.monotonic() - last_speech > 0.8:
-                        pcm = bytes(buf)
-                        buf.clear()
+                        if in_speech:
+                            loop.call_soon_threadsafe(self.ui.set_voice_activity, False)
                         in_speech = False
                         vad.reset()
-                        loop.call_soon_threadsafe(self.ui.set_voice_activity, False)
-                        if len(pcm) >= SEND_SAMPLE_RATE:  # at least ~1 s of speech
-                            self._finalize_speech(pcm)
-        except Exception as e:
-            print(f"[ADHITHIYA] ❌ Mic loop: {e}")
-        finally:
-            loop.call_soon_threadsafe(self.ui.set_voice_activity, False)
-            try:
-                stream.stop()
-                stream.close()
-            except Exception:
-                pass
+                        # B1 — barge-in: a sustained LOUD voice over the
+                        # assistant's own speech cancels it. The bar is
+                        # deliberately high (2.5× the speech threshold,
+                        # floor 1800, held 0.5 s) because the capture
+                        # path has no echo cancellation — the speaker's
+                        # own output must never self-interrupt.
+                        if speaking and not self.ui.muted and barge_enabled:
+                            thr_now = (getattr(self.ui, "voice_activity_threshold", None)
+                                       or 800)
+                            barge_thr = max(float(thr_now) * 2.5, 1800.0)
+                            now_rms = _rms(chunk.tobytes())
+                            if now_rms >= barge_thr:
+                                if barge_since is None:
+                                    barge_since = time.monotonic()
+                                elif time.monotonic() - barge_since >= 0.5:
+                                    barge_since = None
+                                    # dispatch on the main loop: interrupt()
+                                    # touches Qt widgets (write_log /
+                                    # set_state) and must not run on the
+                                    # mic capture thread
+                                    try:
+                                        loop.call_soon_threadsafe(
+                                            self.interrupt)
+                                    except Exception:    # noqa: BLE001
+                                        pass
+                            else:
+                                barge_since = None
+                        continue
+
+                    data = chunk.tobytes()
+                    decision = None
+                    try:
+                        decision = self._voice_gate.process_audio(data)
+                    except (TypeError, ValueError, RuntimeError) as exc:
+                        loop.call_soon_threadsafe(self._on_voice_gate_notice, str(exc))
+                    if decision and decision.message:
+                        loop.call_soon_threadsafe(self._on_voice_gate_notice, decision.message)
+                    if decision and decision.state == "verified":
+                        _who = f"it's you, {self._owner_name}" if self._owner_name else "it's you"
+                        loop.call_soon_threadsafe(
+                            self._on_voice_gate_notice, f"Voice matched — {_who}.")
+                    if decision is None or not decision.accepted:
+                        if in_speech:
+                            loop.call_soon_threadsafe(self.ui.set_voice_activity, False)
+                        in_speech = False
+                        buf.clear()
+                        vad.reset()
+                        continue
+
+                    rms_now = _rms(data)
+                    if vad.is_speech(
+                        rms_now, in_speech,
+                        getattr(self.ui, "voice_activity_threshold", None),
+                    ):
+                        if not in_speech:
+                            buf.clear()
+                            in_speech = True
+                            loop.call_soon_threadsafe(self.ui.set_voice_activity, True)
+                        buf.extend(data)
+                        last_speech = time.monotonic()
+                        last_rms = rms_now
+                    elif in_speech:
+                        buf.extend(data)
+                        if time.monotonic() - last_speech > _end_silence_seconds(
+                                last_rms, vad.last_threshold, _cfg_silence):
+                            pcm = bytes(buf)
+                            buf.clear()
+                            in_speech = False
+                            vad.reset()
+                            loop.call_soon_threadsafe(self.ui.set_voice_activity, False)
+                            if len(pcm) >= SEND_SAMPLE_RATE:  # at least ~1 s of speech
+                                self._finalize_speech(pcm)
+            except Exception as e:
+                print(f"[ADHITHIYA] ❌ Mic loop: {e}")
+                try:
+                    loop.call_soon_threadsafe(
+                        self.ui.write_log,
+                        f"ERR: Microphone stream error: {e}. Reopening…")
+                except Exception:          # noqa: BLE001
+                    pass
+                time.sleep(2)
+            finally:
+                loop.call_soon_threadsafe(self.ui.set_voice_activity, False)
+                try:
+                    stream.stop()
+                    stream.close()
+                except Exception:
+                    pass
+            # fall through → outer loop reopens with current settings
 
     def _finalize_speech(self, pcm: bytes) -> None:
         """Transcribe a finished utterance and queue it for the conversation loop."""
         if self.ui.muted:
             return
         loop = self._loop
+        try:
+            from core import metrics
+            metrics.begin_turn()
+            _t0 = time.monotonic()
+        except Exception:        # noqa: BLE001
+            _t0 = None
 
         def _transcribe() -> str:
             if self.ui.muted:
@@ -1682,6 +1847,12 @@ class AdhithiyaAssistant:
 
         async def _do():
             text = (await asyncio.to_thread(_transcribe) or "").strip()
+            if _t0 is not None:
+                try:
+                    from core import metrics
+                    metrics.add("stt_ms", (time.monotonic() - _t0) * 1000)
+                except Exception:    # noqa: BLE001
+                    pass
             if text and not self.ui.muted:
                 self._last_user_speech = time.monotonic()
                 try:
@@ -1739,10 +1910,61 @@ class AdhithiyaAssistant:
         import base64 as _b64
         return f"data:{mime};base64,{_b64.b64encode(img_b).decode('ascii')}"
 
+    def _stream_chat_once(self, messages: list[dict],
+                          tools: list[dict] | None) -> dict:
+        """Run core.llm.chat_stream in a worker thread, forwarding live
+        text deltas to the dashboard as throttled partials (B2).
+
+        Always returns the authoritative final dict; clears the live
+        bubble when the final answer will arrive as a normal log entry.
+        """
+        from core.llm import chat, chat_stream
+        final: dict = {}
+        acc: list[str] = []
+        last_flush = 0.0
+        loop = self._loop
+
+        def _broadcast(payload: dict) -> None:
+            if not self._dashboard:
+                return
+            try:
+                asyncio.run_coroutine_threadsafe(
+                    self._dashboard.broadcast(payload), loop)
+            except Exception:            # noqa: BLE001
+                pass
+
+        def _flush(force: bool = False) -> None:
+            nonlocal last_flush
+            text = "".join(acc)
+            now = time.monotonic()
+            if not force and now - last_flush < 0.25:
+                return
+            if not text:
+                return
+            last_flush = now
+            _broadcast({"type": "partial", "text": text})
+
+        try:
+            for part in chat_stream(messages, tools):
+                if part.get("delta"):
+                    acc.append(part["delta"])
+                    _flush()
+                elif "text" in part or "tool_calls" in part:
+                    final = part
+        except Exception:                # noqa: BLE001
+            final = chat(messages, tools)
+        if not final:
+            final = {"text": "".join(acc), "tool_calls": []}
+        if not final.get("tool_calls"):
+            # the full answer lands as a normal log/append — clear the
+            # live bubble first so a late flush can't resurrect it
+            _broadcast({"type": "partial", "text": ""})
+        return final
+
     async def _chat_turn(self, user_text: str, log_as_user: bool = True) -> str:
         """Run one conversation turn: LLM + tool loop (+ vision). Returns the
         final text answer to speak."""
-        from core.llm import chat, chat_with_image, provider
+        from core.llm import chat_with_image, provider
         user_text = (user_text or "").strip()
         if not user_text:
             return ""
@@ -1770,11 +1992,27 @@ class AdhithiyaAssistant:
         messages = [{"role": "system", "content": system_prompt}] + list(self._chat_history[-10:])
         tools = self._openai_tools()
         executed_tools = ToolCallDeduplicator()
+        _llm_t0 = time.monotonic()
+
+        def _record_llm() -> None:
+            try:
+                from core import metrics
+                metrics.add("llm_ms", (time.monotonic() - _llm_t0) * 1000)
+            except Exception:        # noqa: BLE001
+                pass
 
         for _ in range(8):
-            resp = await asyncio.to_thread(chat, messages, tools)
+            try:
+                if self._dashboard:
+                    asyncio.create_task(self._dashboard.broadcast(
+                        {"type": "state", "state": "thinking"}))
+            except Exception:            # noqa: BLE001
+                pass
+            resp = await asyncio.to_thread(self._stream_chat_once,
+                                           messages, tools)
             tool_calls = resp.get("tool_calls") or []
             if not tool_calls:
+                _record_llm()
                 answer = resp.get("text", "").strip()
                 if answer:
                     self._chat_history.append({"role": "assistant", "content": answer})
@@ -1785,6 +2023,11 @@ class AdhithiyaAssistant:
                     self.ui.write_log(
                         "ERR: The local brain replied with nothing — it may "
                         "still be loading. Give it a moment and try again.")
+                    try:
+                        from core import metrics
+                        metrics.finish_turn({"spoken": 0})
+                    except Exception:    # noqa: BLE001
+                        pass
                 return answer
 
             tool_results = []
@@ -1861,8 +2104,13 @@ class AdhithiyaAssistant:
                and _time.monotonic() < deadline):
             await asyncio.sleep(0.05)
 
-    async def _speak_text(self, text: str) -> None:
-        """Synthesise and play a text answer, relaying to connected phones."""
+    async def _speak_text(self, text: str, urgent: bool = False) -> None:
+        """Synthesise and play a text answer, relaying to connected phones.
+
+        urgent=True (errors/alerts from the speaker queue) pre-empts
+        in-flight speech instead of waiting for it to finish — a queued
+        apology must not sit behind a30-second answer.
+        """
         text = (text or "").strip()
         if not text:
             return
@@ -1874,47 +2122,81 @@ class AdhithiyaAssistant:
                 "ts": datetime.now().isoformat(),
             }))
 
-        def _synthesize():
-            from core.llm import tts_wav
-            return tts_wav(text)
-
-        try:
-            wav = await asyncio.to_thread(_synthesize)
-        except Exception as e:
-            print(f"[ADHITHIYA] ❌ TTS: {e}")
-            self.ui.write_log(
-                f"ERR: Speech synthesis failed ({type(e).__name__}); see console for details."
-            )
-            return
-
-        pcm = await asyncio.to_thread(self._wav_to_pcm, wav, RECEIVE_SAMPLE_RATE)
-        if not pcm:
-            self.ui.write_log("ERR: Speech audio could not be decoded; no audio was played.")
-            return
-
-        # Let any in-flight speech FINISH instead of truncating it mid-word.
-        # Two speak() calls used to collide (e.g. an error apology + a system
-        # alert): the second drained the first's still-playing audio and the
-        # sentence died partway ("...CPU|"). Only an explicit user interrupt
-        # (ESC / interrupt()) may drop audio deliberately.
-        await self._wait_playback_idle()
-
-        self._interrupted = False
-        while True:                       # drop any audio still queued
-            try:
-                self.audio_in_queue.get_nowait()
-            except Exception:
-                break
-        self._turn_done_event.clear()
-        for i in range(0, len(pcm), 2400):
+        # Wait for in-flight speech only AFTER the first sentence is
+        # synthesised — synthesis overlaps playback of the previous turn.
+        tts_error = False
+        prepped = False          # wait/drain done, ready to queue
+        finish_reported = False
+        for sentence in _split_for_tts(text):
             if self._interrupted:
                 break
-            # The player drains this bounded queue on the same event loop.
-            # Await backpressure instead of dropping the rest of a long reply
-            # when its audio is longer than the queue's few-second capacity.
-            await self.audio_in_queue.put(pcm[i:i + 2400])
-        if self._dashboard and self._dashboard.has_clients():
-            asyncio.create_task(self._dashboard.broadcast_audio(pcm))
+            _synth_t0 = time.monotonic()
+            try:
+                from core.llm import tts_wav
+                wav = await asyncio.to_thread(tts_wav, sentence)
+            except Exception as e:
+                tts_error = True
+                print(f"[ADHITHIYA] ❌ TTS: {e}")
+                self.ui.write_log(
+                    "ERR: Speech synthesis failed "
+                    f"({type(e).__name__}); see console for details.")
+                continue          # remaining sentences may still work
+            sentence_ms = (time.monotonic() - _synth_t0) * 1000
+            pcm = await asyncio.to_thread(
+                self._wav_to_pcm, wav, RECEIVE_SAMPLE_RATE)
+            if not pcm:
+                continue
+            if not prepped:
+                if urgent:
+                    # Pre-empt: tell any in-flight _speak_text to stop
+                    # queueing, give it a beat, then drop stale audio.
+                    self._interrupted = True
+                    await asyncio.sleep(0.05)
+                else:
+                    # Let any in-flight speech FINISH instead of
+                    # truncating it mid-word (see interrupt() contract).
+                    await self._wait_playback_idle()
+                self._interrupted = False
+                while True:                 # drop any audio still queued
+                    try:
+                        self.audio_in_queue.get_nowait()
+                    except Exception:
+                        break
+                self._turn_done_event.clear()
+                prepped = True
+            try:
+                from core import metrics
+                metrics.add("tts_ms", sentence_ms)   # this sentence only
+                if not finish_reported:
+                    metrics.add("first_audio_ms",
+                                metrics.since_turn_start())
+            except Exception:      # noqa: BLE001
+                pass
+            if self._dashboard:
+                asyncio.create_task(self._dashboard.broadcast_audio(pcm))
+            # chunk the audio so the mic keeps running between chunks;
+            # await backpressure instead of dropping a long reply
+            for i in range(0, len(pcm), 2400):
+                if self._interrupted:
+                    break
+                await self.audio_in_queue.put(pcm[i:i + 2400])
+                if i == 0 and not finish_reported:
+                    finish_reported = True
+                    try:
+                        from core import metrics
+                        metrics.finish_turn({"spoken": 1})
+                    except Exception:      # noqa: BLE001
+                        pass
+        if not prepped:
+            # nothing playable — leave the turn state untouched (matches
+            # the old early-return contract)
+            if not tts_error:
+                self.ui.write_log(
+                    "ERR: Speech audio could not be decoded; "
+                    "no audio was played.")
+            return
+        # always release the player — a mid-sentence failure must not
+        # leave the turn "busy" until a timeout
         self._turn_done_event.set()
 
     async def _speaker_loop(self) -> None:
@@ -1924,7 +2206,8 @@ class AdhithiyaAssistant:
             if not text:
                 continue
             try:
-                await self._speak_text(text)
+                # alerts/errors/plugin messages pre-empt long answers
+                await self._speak_text(text, urgent=True)
             except Exception as e:
                 print(f"[Speak] {e}")
 
@@ -1940,6 +2223,7 @@ class AdhithiyaAssistant:
             dtype="int16",
             blocksize=self._output_blocksize,
             latency="low",
+            device=getattr(self.ui, "audio_output_device", None),
         )
         stream.start()
 
@@ -2296,11 +2580,11 @@ class AdhithiyaAssistant:
                     if answer:
                         await self._speak_text(answer)
                 except Exception as e:
-                    print(f"[Dashboard] Command error: {e}")
+                    log(f"[Dashboard] Command error: {e}")
             except asyncio.TimeoutError:
                 pass
             except Exception as e:
-                print(f"[Dashboard] Command error: {e}")
+                log(f"[Dashboard] Command error: {e}")
                 await asyncio.sleep(0.5)
 
     # ── main loop ───────────────────────────────────────────────────────────
@@ -2327,11 +2611,12 @@ class AdhithiyaAssistant:
             from dashboard.server import DashboardServer
             self._dashboard = DashboardServer()
             self._dashboard.set_connect_callback(self._on_phone_connected)
+            self._dashboard.set_stop_callback(self.interrupt)
             asyncio.create_task(self._dashboard.serve())
             asyncio.create_task(self._process_dashboard_commands())
             asyncio.create_task(self._relay_phone_audio())
         except Exception as e:
-            print(f"[Dashboard] Disabled: {e}")
+            log(f"[Dashboard] Disabled: {e}")
             self._dashboard = None
 
         voice_status = self._voice_gate.status()
@@ -2390,7 +2675,7 @@ class AdhithiyaAssistant:
                 answer = await self._chat_turn(user_text,
                                                log_as_user=not _auto_retry)
             except Exception as e:
-                print(f"[ADHITHIYA] Turn error: {e}")
+                log(f"[ADHITHIYA] Turn error: {e}")
                 self.ui.write_log(f"ERR: {e}")
                 answer = ("Sorry — I hit a problem reaching the AI brain. "
                           "Check your connection and try again.")
@@ -2408,6 +2693,17 @@ def _ensure_offline_hearing(ui) -> None:
     """
     try:
         import faster_whisper  # noqa: F401
+        # Warm the model in the background so utterance #1 doesn't pay
+        # the multi-second cold load (and any download happens now, not
+        # mid-sentence).
+        def _warm_whisper() -> None:
+            try:
+                from core.llm import _fw_model
+                _fw_model()
+            except Exception:      # noqa: BLE001 - warm is best-effort
+                pass
+        threading.Thread(target=_warm_whisper, daemon=True,
+                         name="whisper-prewarm").start()
         return                    # already installed / bundled
     except Exception:
         pass
@@ -2455,6 +2751,24 @@ def _ensure_offline_hearing(ui) -> None:
                      name="hearing-install").start()
 
 
+def _install_crash_guard() -> None:
+    """Uncaught exceptions (main thread AND worker threads) are written
+    to the rotating app.log instead of vanishing with the console."""
+    import traceback as _tb
+
+    def _hook(exc_type, exc, tb):
+        try:
+            log_error(f"[CRASH] {exc_type.__name__}: {exc}")
+            log_error("".join(_tb.format_exception(exc_type, exc, tb))
+                      [-4000:])
+        except Exception:   # noqa: BLE001 - the guard guards itself
+            pass
+
+    sys.excepthook = _hook
+    threading.excepthook = lambda args: _hook(
+        args.exc_type, args.exc_value, args.exc_traceback)
+
+
 def main():
     # face.png sits next to the source in dev and inside the bundle when frozen
     face_path = BASE_DIR / "face.png"
@@ -2472,14 +2786,25 @@ def main():
     def runner():
         ui.wait_for_api_key()
         assistant = AdhithiyaAssistant(ui)
+        _install_crash_guard()
         try:
             # Startup "sleep" pass — prune retired/stale learned fixes
             # in the background of an already-daemon thread.
-            from memory.self_learning import consolidate_learned
+            from memory.self_learning import (
+                consolidate_learned, consolidate_learned_llm,
+            )
             stats = consolidate_learned()
             if stats.get("dropped"):
-                print(f"[Learn] Consolidation dropped {stats['dropped']} "
+                log(f"[Learn] Consolidation dropped {stats['dropped']} "
                       f"stale entries ({stats['tools']} tools kept).")
+            # LLM-assisted deep clean of overlapping proven fixes (gated:
+            # >=2 proven, 24h cooldown, validated — see self_learning).
+            try:
+                summary = consolidate_learned_llm()
+                if summary:
+                    log(f"[Learn] {summary}")
+            except Exception as exc:  # noqa: BLE001
+                log(f"[Learn] LLM consolidation unavailable: {exc}")
         except Exception:
             pass
         try:

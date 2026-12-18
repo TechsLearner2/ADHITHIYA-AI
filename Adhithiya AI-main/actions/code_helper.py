@@ -476,7 +476,7 @@ Be specific and actionable. If you see an error message, quote it exactly."""
         response = generate_content([image_bytes, analysis_prompt])
 
         analysis = response.text.strip()
-        print(f"[Code] ✅ Screen analysis complete")
+        print("[Code] ✅ Screen analysis complete")
 
         try:
             screenshot_path.unlink()

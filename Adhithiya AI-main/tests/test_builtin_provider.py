@@ -490,7 +490,6 @@ def test_hybrid_falls_back_to_local_on_cloud_failure(monkeypatch):
     monkeypatch.setattr(llm, "_hybrid_cloud_turn",
                         lambda *a, **k: (_ for _ in ()).throw(RuntimeError("offline")))
     monkeypatch.setattr(llm, "_hybrid_cloud_requested", lambda m: True)
-    import types
     from core import builtin_brain as bb
 
     class _FakeResp:

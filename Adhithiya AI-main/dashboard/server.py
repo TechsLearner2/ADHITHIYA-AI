@@ -11,13 +11,19 @@ Install deps:  pip install fastapi "uvicorn[standard]" cryptography
 import asyncio
 import base64
 import hashlib
+import io
+import json
 import re
+import zipfile
 import secrets
 import socket
 import string
 import sys
 import time
+from datetime import datetime
 from pathlib import Path
+
+from core.log import log
 
 try:
     from memory.config_manager import get_data_dir
@@ -28,7 +34,9 @@ except Exception:
 _DEPS_OK = False
 try:
     from fastapi import FastAPI, WebSocket, WebSocketDisconnect, Request
-    from fastapi.responses import HTMLResponse, JSONResponse, FileResponse
+    from fastapi.responses import (
+        HTMLResponse, JSONResponse, FileResponse, Response,
+    )
     import uvicorn
     _DEPS_OK = True
 except ImportError:
@@ -52,6 +60,7 @@ else:
 PORT        = 8000
 MAX_UPLOAD_MB = 500
 _DASHBOARD_HOST_RE = re.compile(r"^[A-Za-z0-9.\-:_]+$")
+_STARTED_AT = time.time()
 
 
 def _dashboard_host() -> str:
@@ -228,7 +237,7 @@ def _ensure_network_access(port: int) -> None:
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)
             )
             if r.returncode == 0:
-                print(f"[Dashboard] Firewall configured for port {port}.")
+                log(f"[Dashboard] Firewall configured for port {port}.")
                 try:
                     os.unlink(bat_path)
                 except Exception:
@@ -255,13 +264,13 @@ def _ensure_network_access(port: int) -> None:
                 # ShellExecuteW returns immediately; bat finishes in ~1 second.
                 # Sleep briefly so the rules are in place before the first retry.
                 time.sleep(2)
-                print(f"[Dashboard] Network setup complete — port {port} is open.")
+                log(f"[Dashboard] Network setup complete — port {port} is open.")
                 print("[Dashboard] Refresh your phone browser to connect.")
             else:
                 print("[Dashboard] Setup was not allowed.")
                 print("[Dashboard] Phone connections may fail until ADHITHIYA is run as Administrator.")
         except Exception as e:
-            print(f"[Dashboard] Firewall setup error: {e}")
+            log(f"[Dashboard] Firewall setup error: {e}")
         finally:
             # Cleanup after the bat has had time to run
             def _cleanup(path: str) -> None:
@@ -330,8 +339,8 @@ def _ensure_crypto_js() -> None:
         urllib.request.urlretrieve(_CRYPTOJS_CDN, str(_CRYPTOJS_FILE))
         print("[Dashboard] CryptoJS cached — will serve locally from now on.")
     except Exception as e:
-        print(f"[Dashboard] CryptoJS download failed: {e}")
-        print(f"[Dashboard] Encryption will fall back to CDN load on client.")
+        log(f"[Dashboard] CryptoJS download failed: {e}")
+        print("[Dashboard] Encryption will fall back to CDN load on client.")
 
 
 # NOTE: CryptoJS is fetched lazily from serve() — calling _ensure_crypto_js()
@@ -479,8 +488,12 @@ class DashboardServer:
         self._aes_cache:  dict[str, bytes]= {}   # session_key → AES bytes
         self._clients: set[WebSocket]     = set()
         self._history: list[dict]         = []
+        # B5 — survive restarts: replay buffer backed by data/history.jsonl
+        self._history_path = BASE_DIR / "history.jsonl"
+        self._load_history()
         self._command_queue               = asyncio.Queue()
         self._wake_callback               = None
+        self._stop_callback               = None
         self._connect_callback            = None
         self._pending_keys: dict[str, float] = {}
         self._device_sessions: dict[str, dict] = {}  # device_token → {session_key}
@@ -489,6 +502,27 @@ class DashboardServer:
         self._login_html                  = _read("login.html")
         self._app_html                    = _read("app.html")
         self.app                          = self._build_app()
+
+    def _load_history(self) -> None:
+        """Warm the replay buffer from data/history.jsonl (loss-tolerant)."""
+        try:
+            if not self._history_path.exists():
+                return
+            lines = self._history_path.read_text(
+                encoding="utf-8").splitlines()
+            if len(lines) > 4000:          # bound growth: compact on boot
+                lines = lines[-300:]
+                self._history_path.write_text(
+                    "\n".join(lines) + "\n", encoding="utf-8")
+            for ln in lines[-300:]:
+                try:
+                    entry = json.loads(ln)
+                except Exception:          # noqa: BLE001 - torn write
+                    continue
+                if isinstance(entry, dict):
+                    self._history.append(entry)
+        except Exception:                  # noqa: BLE001
+            pass
 
     # ── one-time key management ───────────────────────────────────────────
 
@@ -579,12 +613,22 @@ class DashboardServer:
     def set_connect_callback(self, fn) -> None:
         self._connect_callback = fn
 
+    def set_stop_callback(self, fn) -> None:
+        """Phone ⏹ button → interrupt in-flight speech/turn."""
+        self._stop_callback = fn
+
     # ── broadcast ────────────────────────────────────────────────────────
 
     async def broadcast(self, msg: dict) -> None:
         self._history.append(msg)
         if len(self._history) > 300:
             self._history = self._history[-300:]
+        if msg.get("type") != "audio":     # audio is transient — no bloat
+            try:
+                with open(self._history_path, "a", encoding="utf-8") as fh:
+                    fh.write(json.dumps(msg, ensure_ascii=False) + "\n")
+            except Exception:              # noqa: BLE001 - disk full/ro
+                pass
         dead: set[WebSocket] = set()
         for ws in list(self._clients):
             try:
@@ -776,6 +820,214 @@ class DashboardServer:
                 return JSONResponse({"error": "Not found"}, status_code=404)
             return JSONResponse({"ok": True})
 
+        @app.get("/api/memory")
+        async def memory_view(req: Request):
+            """Long-term memory as {category: {key: value}} (B7 viewer)."""
+            if not _auth(req):
+                return JSONResponse({"error": "Unauthorized"},
+                                    status_code=401)
+            from memory.memory_manager import MEMORY_PATH, load_memory
+            try:
+                memory = await asyncio.to_thread(load_memory)
+            except Exception as e:        # noqa: BLE001
+                return JSONResponse({"ok": False, "error": str(e)},
+                                    status_code=500)
+            return JSONResponse({"ok": True, "memory": memory,
+                                 "path": str(MEMORY_PATH)})
+
+        @app.get("/api/backup")
+        async def backup(req: Request):
+            """Download config + memory + prompt as one dated zip."""
+            if not _auth(req):
+                return JSONResponse({"error": "Unauthorized"},
+                                    status_code=401)
+            from memory.config_manager import CONFIG_FILE
+            from memory.memory_manager import MEMORY_PATH
+            buf = io.BytesIO()
+            added = 0
+            with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+                for src, arc in [
+                    (CONFIG_FILE, "config/api_keys.json"),
+                    (MEMORY_PATH.parent / "long_term.json",
+                     "memory/long_term.json"),
+                    (BASE_DIR / "core" / "prompt.txt", "core/prompt.txt"),
+                ]:
+                    try:
+                        if Path(src).is_file():
+                            zf.write(str(src), arc)
+                            added += 1
+                    except OSError:
+                        pass
+                # every other memory/*.json (recipes, learned, …)
+                try:
+                    for f in sorted(MEMORY_PATH.parent.glob("*.json")):
+                        if f != MEMORY_PATH and f.is_file():
+                            zf.write(str(f), f"memory/{f.name}")
+                            added += 1
+                except OSError:
+                    pass
+            stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+            return Response(
+                content=buf.getvalue(),
+                media_type="application/zip",
+                headers={"Content-Disposition":
+                         f'attachment; filename="adhithiya-backup-'
+                         f'{stamp}.zip"',
+                         "X-Files-Included": str(added)},
+            )
+
+        @app.post("/api/restore")
+        async def restore(req: Request):
+            """Restore config + memory from an uploaded backup zip."""
+            if not _auth(req):
+                return JSONResponse({"error": "Unauthorized"},
+                                    status_code=401)
+            from memory.config_manager import CONFIG_DIR
+            from memory.memory_manager import MEMORY_PATH
+            body = await req.body()
+            if len(body) > 50 * 1024 * 1024:
+                return JSONResponse({"error": "Backup too large (50MB cap)"},
+                                    status_code=400)
+            try:
+                zf = zipfile.ZipFile(io.BytesIO(body))
+            except zipfile.BadZipFile:
+                return JSONResponse({"error": "Not a valid zip file"},
+                                    status_code=400)
+            allow = {"config/api_keys.json", "core/prompt.txt"}
+            restored: list[str] = []
+            errors: list[str] = []
+            # pass 1: validate EVERYTHING (paths + JSON) before writing
+            # anything — a bad member must not leave a half-restored box
+            plan: list[tuple[str, Path, bytes]] = []
+            with zf:
+                for info in zf.infolist():
+                    name = info.filename
+                    if name.endswith("/"):
+                        continue
+                    # zip-slip guard: normalize and stay inside allow-list
+                    norm = Path(name)
+                    parts = norm.parts
+                    if ".." in parts or norm.is_absolute():
+                        return JSONResponse(
+                            {"error": f"Unsafe path in zip: {name}"},
+                            status_code=400)
+                    if name.startswith("memory/") and name.endswith(".json"):
+                        target = MEMORY_PATH.parent / Path(name).name
+                    elif name in allow:
+                        target = (CONFIG_DIR / "api_keys.json"
+                                  if name.startswith("config/")
+                                  else BASE_DIR / "core" / "prompt.txt")
+                    else:
+                        continue        # silently skip unknown members
+                    try:
+                        raw = zf.read(info)
+                        if target.suffix == ".json":
+                            json.loads(raw.decode("utf-8"))  # validate
+                    except Exception as exc:  # noqa: BLE001
+                        return JSONResponse(
+                            {"error": f"Invalid JSON in {name}: {exc}"},
+                            status_code=400)
+                    plan.append((name, target, raw))
+            # pass 2: write validated members atomically
+            for name, target, raw in plan:
+                try:
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    tmp = target.with_suffix(target.suffix + ".tmp")
+                    tmp.write_bytes(raw)
+                    tmp.replace(target)
+                    restored.append(name)
+                except Exception as exc:  # noqa: BLE001
+                    errors.append(f"{name}: {exc}")
+            return JSONResponse({
+                "ok": not errors,
+                "restored": restored,
+                "errors": errors,
+                "note": "Restart ADHITHIYA to apply config changes.",
+            })
+
+        @app.middleware("http")
+        async def _security_headers(request: Request, call_next):
+            """CSP + clickjacking/content-type hardening for every response.
+
+            app.html uses inline onclick handlers (script-src needs
+            'unsafe-inline') and may load CryptoJS from jsdelivr (the CDN
+            fallback path), so both are allow-listed explicitly; everything
+            else stays same-origin. frame-ancestors 'none' blocks embedding.
+            """
+            response = await call_next(request)
+            response.headers.setdefault(
+                "Content-Security-Policy",
+                "default-src 'self'; "
+                "script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
+                "style-src 'self' 'unsafe-inline'; "
+                "img-src 'self' data:; font-src 'self' data:; "
+                "connect-src 'self' ws: wss:; "
+                "frame-ancestors 'none'; base-uri 'self'; "
+                "form-action 'self'; object-src 'none'",
+            )
+            response.headers.setdefault("X-Content-Type-Options", "nosniff")
+            response.headers.setdefault("X-Frame-Options", "DENY")
+            response.headers.setdefault("Referrer-Policy", "no-referrer")
+            return response
+
+        @app.get("/api/health")
+        async def health(req: Request):
+            """Lightweight status for the 🧠 panel (no network calls)."""
+            if not _auth(req):
+                return JSONResponse({"error": "Unauthorized"}, status_code=401)
+            try:
+                from core import llm
+                provider = str(llm.provider())
+                model = str(llm.chat_model())
+            except Exception as e:   # noqa: BLE001
+                provider, model = "error", str(e)[:80]
+            try:
+                from memory.self_learning import learned_entries
+                entries = await asyncio.to_thread(learned_entries)
+                learned = {
+                    "fixes": len(entries),
+                    "proven": sum(1 for e in entries if e.get("proven")),
+                }
+            except Exception:        # noqa: BLE001
+                learned = {"fixes": -1, "proven": -1}
+            try:
+                from core import metrics
+                latency = metrics.snapshot()
+            except Exception:        # noqa: BLE001
+                latency = {}
+            try:
+                from memory.config_manager import (
+                    get_audio_input_device, get_audio_output_device,
+                )
+                devices = {
+                    "input": get_audio_input_device(),
+                    "output": get_audio_output_device(),
+                    "inputs": None,
+                    "outputs": None,
+                }
+                try:
+                    import sounddevice as sd
+                    listing = sd.query_devices()
+                    devices["inputs"] = sum(
+                        1 for d in listing
+                        if int(d.get("max_input_channels", 0)) > 0)
+                    devices["outputs"] = sum(
+                        1 for d in listing
+                        if int(d.get("max_output_channels", 0)) > 0)
+                except Exception:    # noqa: BLE001 - no audio stack (CI)
+                    pass
+            except Exception:        # noqa: BLE001
+                devices = {}
+            return JSONResponse({
+                "ok": True,
+                "provider": provider,
+                "model": model,
+                "learned": learned,
+                "latency": latency,
+                "devices": devices,
+                "uptime_s": int(time.time() - _STARTED_AT),
+            })
+
         @app.post("/api/command")
         async def command(req: Request):
             if not _auth(req):
@@ -935,6 +1187,13 @@ class DashboardServer:
             try:
                 while True:
                     data = await websocket.receive_json()
+                    if data.get("type") == "stop":
+                        if self._stop_callback:
+                            try:
+                                self._stop_callback()
+                            except Exception:    # noqa: BLE001
+                                pass
+                        continue
                     if data.get("type") == "command":
                         enc = data.get("enc", "")
                         t   = self._decrypt(tok, enc) if enc else (data.get("text") or "").strip()
@@ -962,7 +1221,7 @@ class DashboardServer:
             self.app, host=_dashboard_host(), port=PORT + 1, log_level="warning",
             ssl_keyfile=str(ssl_key), ssl_certfile=str(ssl_cert),
         )
-        print(f"[Dashboard] Manual entry:  {self._ip}:{PORT + 1}  (type in browser, accept cert once)")
+        log(f"[Dashboard] Manual entry:  {self._ip}:{PORT + 1}  (type in browser, accept cert once)")
         await uvicorn.Server(cfg).serve()
 
     async def serve(self) -> None:
@@ -994,6 +1253,6 @@ class DashboardServer:
         )
 
         proto = "https" if use_ssl else "http"
-        print(f"[Dashboard] {proto}://{self._ip}:{PORT}")
+        log(f"[Dashboard] {proto}://{self._ip}:{PORT}")
         print("[Dashboard] Press 'Remote Control' in ADHITHIYA UI to get the QR code.")
         await uvicorn.Server(cfg).serve()

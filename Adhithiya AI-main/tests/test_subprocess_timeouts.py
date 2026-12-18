@@ -6,7 +6,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from core.dev_agent import (  # noqa: E402
-    add_subprocess_timeouts, _TIMEOUT_FUNCS,
+    add_subprocess_timeouts,
 )
 
 ROOT = Path(__file__).resolve().parent.parent

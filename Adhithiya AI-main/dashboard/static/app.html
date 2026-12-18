@@ -49,6 +49,10 @@
     }
     .enc-badge.on  { display: block; background: rgba(34,197,94,0.1); border: 1px solid rgba(34,197,94,0.25); color: var(--green); }
     .enc-badge.off { display: block; background: rgba(255,100,100,0.08); border: 1px solid rgba(255,100,100,0.2); color: #f87171; }
+    /* #learn-btn reuses .enc-badge styling but must ALWAYS be visible —
+       the base class is display:none (it hides #enc until JS marks its
+       state), which silently made the entire 🧠 panel unreachable. */
+    #learn-btn { display: block; }
     .url { font-size: 10px; font-family: monospace; color: var(--muted); padding: 4px 9px; background: var(--surface); border: 1px solid var(--border); border-radius: 6px; }
 
     /* ── FEED ── */
@@ -163,6 +167,7 @@
     <input type="file" id="file-inp" multiple accept="*/*" style="display:none">
     <button id="spk-btn" onclick="doSpeaker()" title="Phone speaker: ON — tap to mute answers here">🔊</button>
     <button id="mic-btn" onclick="doMic()" title="Voice command">🎤</button>
+    <button class="btn" onclick="doStop()" title="Stop speaking">⏹</button>
     <button class="btn btn-wake" id="wake" onclick="doWake()">WAKE</button>
     <button class="btn btn-send" onclick="doSend()">SEND</button>
   </footer>
@@ -219,26 +224,60 @@
     const feed  = document.getElementById('feed');
     const pill  = document.getElementById('pill');
     const stTxt = document.getElementById('st');
+    let _lastWake = 'sleeping';
     const wake  = document.getElementById('wake');
 
     const _wsProto = location.protocol === 'https:' ? 'wss' : 'ws';
     const _wsUrl   = `${_wsProto}://${location.host}/ws?token=${encodeURIComponent(_authToken)}`;
-    const ws       = new WebSocket(_wsUrl);
+    let ws = null;
+    let _reconnectDelay = 1000;
+    let _everConnected = false;
 
-    ws.onopen    = () => { sys('Remote session active.'); toast('Connected to ADHITHIYA'); };
-    ws.onclose   = () => sys('Connection lost — refresh to reconnect.');
-    ws.onerror   = () => sys('Connection error.');
-    ws.onmessage = (e) => {
+    function connect() {
+      ws = new WebSocket(_wsUrl);
+      ws.onopen = () => {
+        _reconnectDelay = 1000;
+        // a fresh connection replays server history — drop the old
+        // chat lines first so replay doesn't duplicate them
+        if (_everConnected) {
+          feed.querySelectorAll('.msg').forEach(n => n.remove());
+          _liveBubble = null;   // node is gone — don't update a detached one
+        }
+        _everConnected = true;
+        sys('Remote session active.');
+        toast('Connected to ADHITHIYA');
+      };
+      ws.onclose = (e) => {
+        if (e && e.code === 4001) {
+          // server rejected the token — retrying can never succeed
+          sys('Session expired — reload the page to sign in.');
+          return;
+        }
+        sys('Connection lost — reconnecting…');
+        setTimeout(connect, _reconnectDelay);
+        _reconnectDelay = Math.min(_reconnectDelay * 2, 10000);
+      };
+      ws.onerror   = () => {};   // onclose always follows — one message only
+      ws.onmessage = (e) => {
       const m = JSON.parse(e.data);
       if (m.type === 'log')           append(m.speaker, m.text);
       if (m.type === 'status')        setStatus(m.state);
       if (m.type === 'wake')          sys('Wake word detected — connecting…');
       if (m.type === 'sys')           sys(m.text);
+      if (m.type === 'learn') {
+        sys('🧠 ' + m.text);
+        if (document.getElementById('learn-ov')) refreshLearn();
+      }
       if (m.type === 'file_received') _onFileReceived(m);
       if (m.type === 'audio')         _playAudio(m.data, m.rate || 24000);
-    };
+      if (m.type === 'partial')       _onPartial(m.text || '');
+      if (m.type === 'state')         _onState(m.state || '');
+      };
+    }
+    connect();
 
     function setStatus(s) {
+      _lastWake = s;
       if (s === 'active') {
         pill.className = 'pill on'; stTxt.textContent = 'Active'; wake.classList.remove('show');
       } else {
@@ -247,6 +286,7 @@
     }
 
     function append(speaker, text) {
+      if (speaker === 'adhithiya') _clearPartial();
       const d = document.createElement('div');
       if (speaker === 'adhithiya') {
         d.className = 'msg msg-j';
@@ -257,6 +297,40 @@
       }
       feed.appendChild(d);
       feed.scrollTop = feed.scrollHeight;
+    }
+
+    // ── live streaming bubble + thinking/speaking state ──────────────
+    let _liveBubble = null;
+    function _onPartial(text) {
+      if (!text) { _clearPartial(); return; }   // final answer incoming
+      if (!_liveBubble) {
+        _liveBubble = document.createElement('div');
+        _liveBubble.className = 'msg msg-j';
+        _liveBubble.innerHTML = '<div class="lbl">ADHITHIYA</div><span></span>';
+        feed.appendChild(_liveBubble);
+      }
+      _liveBubble.querySelector('span').textContent = text + ' ▍';
+      feed.scrollTop = feed.scrollHeight;
+    }
+    function _clearPartial() {
+      if (_liveBubble) { _liveBubble.remove(); _liveBubble = null; }
+    }
+    function _onState(state) {
+      if (state === 'thinking') {
+        pill.className = 'pill on'; stTxt.textContent = 'Thinking…';
+      } else if (state === 'speaking') {
+        pill.className = 'pill on'; stTxt.textContent = 'Speaking…';
+      } else if (state === 'idle') {
+        if (_lastWake === 'active') {
+          pill.className = 'pill on'; stTxt.textContent = 'Active';
+        } else {
+          pill.className = 'pill'; stTxt.textContent = 'Sleeping';
+        }
+      }
+    }
+    function doStop() {
+      if (ws.readyState === 1) ws.send(JSON.stringify({type: 'stop'}));
+      sys('⏹ Stopped.');
     }
 
     function sys(text) {
@@ -639,6 +713,17 @@
       ov.innerHTML =
         '<div style="display:flex;justify-content:space-between;margin-bottom:10px">' +
         '<b>🧠 Learned fixes</b>' +
+        '<span style="display:flex;gap:6px">' +
+        '<button onclick="showMemory()" title="View long-term memory" ' +
+        'style="background:none;border:1px solid #1e2a36;color:#7dd3fc;' +
+        'cursor:pointer;border-radius:4px;padding:1px 8px">📖 memory</button>' +
+        '<button onclick="backupData()" title="Download config+memory+learned fixes" ' +
+        'style="background:none;border:1px solid #1e2a36;color:#7dd3fc;' +
+        'cursor:pointer;border-radius:4px;padding:1px 8px">⬇ backup</button>' +
+        '<button onclick="restoreData()" title="Restore a backup zip" ' +
+        'style="background:none;border:1px solid #1e2a36;color:#7dd3fc;' +
+        'cursor:pointer;border-radius:4px;padding:1px 8px">⬆ restore</button>' +
+        '</span>' +
         '<button onclick="document.getElementById(\'learn-ov\').remove()" ' +
         'style="background:none;border:none;color:#dde3ed;cursor:pointer">✕</button></div>' +
         '<div id="learn-list">Loading…</div>';
@@ -646,21 +731,66 @@
       await refreshLearn();
     }
 
+    async function showMemory() {
+      const el = document.getElementById('learn-list');
+      if (!el) return;
+      el.textContent = 'Loading memory…';
+      try {
+        const r = await fetch('/api/memory', { headers: _authHeader() });
+        if (!r.ok) { el.textContent = 'Unauthorized — reload the page.'; return; }
+        const d = await r.json();
+        if (!d.ok) { el.textContent = 'Failed: ' + (d.error || 'unknown'); return; }
+        const mem = d.memory || {};
+        const cats = Object.keys(mem);
+        let html = '<div style="color:#64748b;margin-bottom:8px;' +
+          'border-bottom:1px solid #131c26;padding-bottom:6px">' +
+          esc(d.path || '') + '</div>';
+        if (!cats.length) html += '<div style="color:#94a3b8">Memory is empty — the assistant learns as you talk.</div>';
+        for (const cat of cats) {
+          const entries = mem[cat];
+          html += '<div style="margin-top:10px;color:#7dd3fc">[' + esc(cat) + ']</div>';
+          if (Array.isArray(entries)) {
+            for (const e of entries)
+              html += '<div style="color:#dde3ed">• ' + esc(typeof e === 'string' ? e : JSON.stringify(e)) + '</div>';
+          } else if (entries && typeof entries === 'object') {
+            for (const [k, v] of Object.entries(entries))
+              html += '<div style="color:#dde3ed">• ' + esc(k) + ': ' + esc(String(v)) + '</div>';
+          } else if (entries != null) {
+            html += '<div style="color:#dde3ed">• ' + esc(String(entries)) + '</div>';
+          }
+        }
+        el.innerHTML = html;
+      } catch (e) { el.textContent = 'Error: ' + e; }
+    }
+
     async function refreshLearn() {
       const el = document.getElementById('learn-list');
       if (!el) return;
-      let entries;
+      let entries, statusHtml = '';
       try {
-        const r = await fetch('/api/learned', { headers: _authHeader() });
+        const [r, hr] = await Promise.all([
+          fetch('/api/learned', { headers: _authHeader() }),
+          fetch('/api/health', { headers: _authHeader() }).catch(() => null),
+        ]);
         if (!r.ok) { el.textContent = 'Unauthorized — reload the page.'; return; }
         entries = (await r.json()).entries || [];
+        if (hr && hr.ok) {
+          const h = await hr.json();
+          statusHtml = '<div style="color:#64748b;margin-bottom:8px;' +
+            'border-bottom:1px solid #131c26;padding-bottom:6px">' +
+            esc(h.provider) + ' · ' + esc(h.model) + ' · ' +
+            h.learned.fixes + ' fixes (' + h.learned.proven + ' proven) · up ' +
+            Math.round(h.uptime_s / 60) + 'm</div>';
+        }
       } catch (e) { el.textContent = 'Could not load: ' + e; return; }
       if (!entries.length) {
-        el.textContent = 'Nothing learned yet — a fix appears here after a ' +
-          'tool fails, gets researched, and is verified by a real retry.';
+        el.innerHTML = statusHtml +
+          '<span style="color:#94a3b8">Nothing learned yet — a fix appears ' +
+          'here after a tool fails, gets researched, and is verified by a ' +
+          'real retry.</span>';
         return;
       }
-      el.innerHTML = entries.map(e => {
+      el.innerHTML = statusHtml + entries.map(e => {
         const badge = e.proven
           ? '<span style="color:#4ade80">PROVEN ' + e.confirmed + '×</span>'
           : e.retired
@@ -686,6 +816,44 @@
                               index, { method: 'DELETE', headers: _authHeader() });
         if (r.ok) await refreshLearn();
       } catch (_) { /* keep panel open */ }
+    }
+
+    async function backupData() {
+      try {
+        const r = await fetch('/api/backup', { headers: _authHeader() });
+        if (!r.ok) { sys('Backup failed (' + r.status + ')'); return; }
+        const blob = await r.blob();
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = 'adhithiya-backup-' + new Date().toISOString().slice(0, 10) + '.zip';
+        a.click();
+        URL.revokeObjectURL(a.href);
+        sys('⬇ Backup downloaded (contains API keys — keep it private).');
+      } catch (e) { sys('Backup failed: ' + e); }
+    }
+
+    function restoreData() {
+      const inp = document.createElement('input');
+      inp.type = 'file'; inp.accept = '.zip,application/zip';
+      inp.onchange = async () => {
+        if (!inp.files || !inp.files[0]) return;
+        try {
+          const r = await fetch('/api/restore', {
+            method: 'POST',
+            headers: Object.assign({ 'Content-Type': 'application/zip' }, _authHeader()),
+            body: await inp.files[0].arrayBuffer(),
+          });
+          const j = await r.json().catch(() => ({}));
+          if (r.ok) {
+            sys('⬆ Restored ' + ((j.restored || []).length) +
+                ' file(s). Restart ADHITHIYA to apply fully.');
+            await refreshLearn();
+          } else {
+            sys('Restore failed: ' + (j.error || r.status));
+          }
+        } catch (e) { sys('Restore failed: ' + e); }
+      };
+      inp.click();
     }
   </script>
 </body>
