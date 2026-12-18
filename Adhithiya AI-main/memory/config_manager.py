@@ -326,6 +326,25 @@ def get_audio_input_device():
     return value if isinstance(value, (int, str)) and not isinstance(value, bool) else None
 
 
+def get_audio_output_device():
+    """Return the configured sounddevice output index/name, if any."""
+    value = load_api_keys().get("audio_output_device")
+    return value if isinstance(value, (int, str)) and not isinstance(value, bool) else None
+
+
+def save_audio_output_device(device) -> None:
+    """Persist the chosen speaker (index or stable name); None = default."""
+    try:
+        data = load_api_keys()
+        if device is None:
+            data.pop("audio_output_device", None)
+        else:
+            data["audio_output_device"] = device
+        _atomic_save(data)
+    except Exception:            # noqa: BLE001 - selection must never crash
+        pass
+
+
 def get_end_silence_ms() -> int | None:
     """Return the end-of-speech trailing-silence budget in ms, if set.
 

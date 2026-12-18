@@ -945,12 +945,36 @@ class DashboardServer:
                 latency = metrics.snapshot()
             except Exception:        # noqa: BLE001
                 latency = {}
+            try:
+                from memory.config_manager import (
+                    get_audio_input_device, get_audio_output_device,
+                )
+                devices = {
+                    "input": get_audio_input_device(),
+                    "output": get_audio_output_device(),
+                    "inputs": None,
+                    "outputs": None,
+                }
+                try:
+                    import sounddevice as sd
+                    listing = sd.query_devices()
+                    devices["inputs"] = sum(
+                        1 for d in listing
+                        if int(d.get("max_input_channels", 0)) > 0)
+                    devices["outputs"] = sum(
+                        1 for d in listing
+                        if int(d.get("max_output_channels", 0)) > 0)
+                except Exception:    # noqa: BLE001 - no audio stack (CI)
+                    pass
+            except Exception:        # noqa: BLE001
+                devices = {}
             return JSONResponse({
                 "ok": True,
                 "provider": provider,
                 "model": model,
                 "learned": learned,
                 "latency": latency,
+                "devices": devices,
                 "uptime_s": int(time.time() - _STARTED_AT),
             })
 

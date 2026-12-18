@@ -1612,22 +1612,38 @@ class AdhithiyaAssistant:
         self.ui.write_log(f"VOICE: {message}")
 
     def _mic_loop(self) -> None:
-        """Background thread: capture mic PCM, detect speech, transcribe, and
-        hand finished transcripts to the async conversation loop."""
+        """Capture mic audio, run the voice gate/VAD, and hand finished
+        transcripts to the async conversation loop.
+
+        Outer reopen loop: applies input-device changes live, falls back
+        to the system default when a device vanishes (hotplug), and
+        reopens on stream errors instead of dying until restart.
+        """
         loop = self._loop
-        try:
-            stream = sd.InputStream(
+
+        def _open_mic(device):
+            st = sd.InputStream(
                 samplerate=SEND_SAMPLE_RATE,
                 channels=CHANNELS,
                 dtype="int16",
                 blocksize=0,
                 latency="low",
-                device=getattr(self.ui, "audio_input_device", None),
+                device=device,
             )
-            stream.start()
-        except Exception as e:
-            print(f"[ADHITHIYA] ❌ Mic: {e}")
-            return
+            st.start()
+            return st
+
+        def _rms(b: bytes) -> float:
+            if not b:
+                return 0.0
+            try:
+                import numpy as np
+                arr = np.frombuffer(b, dtype=np.int16).astype(np.float32)
+                if arr.size == 0:
+                    return 0.0
+                return float(np.sqrt(np.mean(arr * arr)))
+            except Exception:
+                return 0.0
 
         buf = bytearray()
         in_speech = False
@@ -1642,84 +1658,117 @@ class AdhithiyaAssistant:
             getattr(self.ui, "voice_activity_threshold", None)
         )
 
-        def _rms(b: bytes) -> float:
-            if not b:
-                return 0.0
+        opened_device = object()          # sentinel — nothing opened yet
+        disabled_device = None            # a device that failed to open
+        disabled_at = 0.0
+        while True:
+            want = getattr(self.ui, "audio_input_device", None)
+            if want == disabled_device:
+                # broken right now → use the system default, but retry
+                # the real device after a minute (likely replugged)
+                if time.monotonic() - disabled_at > 60.0:
+                    disabled_device = None
+                else:
+                    want = None
             try:
-                import numpy as np
-                arr = np.frombuffer(b, dtype=np.int16).astype(np.float32)
-                if arr.size == 0:
-                    return 0.0
-                return float(np.sqrt(np.mean(arr * arr)))
-            except Exception:
-                return 0.0
-
-        try:
-            while True:
-                chunk, _overflowed = stream.read(CHUNK_SIZE)
-                with self._speaking_lock:
-                    speaking = self._is_speaking
-                if speaking or self.ui.muted or self._phone_active:
-                    buf.clear()
-                    if in_speech:
-                        loop.call_soon_threadsafe(self.ui.set_voice_activity, False)
-                    in_speech = False
-                    vad.reset()
+                stream = _open_mic(want)
+                opened_device = want
+            except Exception as e:
+                if want is not None:
+                    disabled_device, disabled_at = want, time.monotonic()
+                    try:
+                        loop.call_soon_threadsafe(
+                            self.ui.write_log,
+                            f"SYS: Mic '{want}' unavailable ({e}) — "
+                            "falling back to the system default.")
+                    except Exception:      # noqa: BLE001
+                        pass
                     continue
-
-                data = chunk.tobytes()
-                decision = None
+                print(f"[ADHITHIYA] ❌ Mic: {e}")
                 try:
-                    decision = self._voice_gate.process_audio(data)
-                except (TypeError, ValueError, RuntimeError) as exc:
                     loop.call_soon_threadsafe(
-                        self._on_voice_gate_notice, f"Voice gate stopped audio: {exc}")
-                if decision and decision.message:
-                    loop.call_soon_threadsafe(self._on_voice_gate_notice, decision.message)
-                if decision and decision.state == "verified":
-                    _who = f"it's you, {self._owner_name}" if self._owner_name else "it's you"
-                    loop.call_soon_threadsafe(
-                        self._on_voice_gate_notice, f"Voice matched — {_who}.")
-                if decision is None or not decision.accepted:
-                    if in_speech:
-                        loop.call_soon_threadsafe(self.ui.set_voice_activity, False)
-                    in_speech = False
-                    buf.clear()
-                    vad.reset()
-                    continue
+                        self.ui.write_log,
+                        f"ERR: Microphone unavailable: {e}. Retrying in 5s…")
+                except Exception:          # noqa: BLE001
+                    pass
+                time.sleep(5)
+                continue
 
-                rms_now = _rms(data)
-                if vad.is_speech(
-                    rms_now, in_speech,
-                    getattr(self.ui, "voice_activity_threshold", None),
-                ):
-                    if not in_speech:
+            try:
+                while True:
+                    if getattr(self.ui, "audio_input_device", None) != opened_device:
+                        break          # device changed in settings → reopen
+                    chunk, _overflowed = stream.read(CHUNK_SIZE)
+                    with self._speaking_lock:
+                        speaking = self._is_speaking
+                    if speaking or self.ui.muted or self._phone_active:
                         buf.clear()
-                        in_speech = True
-                        loop.call_soon_threadsafe(self.ui.set_voice_activity, True)
-                    buf.extend(data)
-                    last_speech = time.monotonic()
-                    last_rms = rms_now
-                elif in_speech:
-                    buf.extend(data)
-                    if time.monotonic() - last_speech > _end_silence_seconds(
-                            last_rms, vad.last_threshold, _cfg_silence):
-                        pcm = bytes(buf)
-                        buf.clear()
+                        if in_speech:
+                            loop.call_soon_threadsafe(self.ui.set_voice_activity, False)
                         in_speech = False
                         vad.reset()
-                        loop.call_soon_threadsafe(self.ui.set_voice_activity, False)
-                        if len(pcm) >= SEND_SAMPLE_RATE:  # at least ~1 s of speech
-                            self._finalize_speech(pcm)
-        except Exception as e:
-            print(f"[ADHITHIYA] ❌ Mic loop: {e}")
-        finally:
-            loop.call_soon_threadsafe(self.ui.set_voice_activity, False)
-            try:
-                stream.stop()
-                stream.close()
-            except Exception:
-                pass
+                        continue
+
+                    data = chunk.tobytes()
+                    decision = None
+                    try:
+                        decision = self._voice_gate.process_audio(data)
+                    except (TypeError, ValueError, RuntimeError) as exc:
+                        loop.call_soon_threadsafe(self._on_voice_gate_notice, str(exc))
+                    if decision and decision.message:
+                        loop.call_soon_threadsafe(self._on_voice_gate_notice, decision.message)
+                    if decision and decision.state == "verified":
+                        _who = f"it's you, {self._owner_name}" if self._owner_name else "it's you"
+                        loop.call_soon_threadsafe(
+                            self._on_voice_gate_notice, f"Voice matched — {_who}.")
+                    if decision is None or not decision.accepted:
+                        if in_speech:
+                            loop.call_soon_threadsafe(self.ui.set_voice_activity, False)
+                        in_speech = False
+                        buf.clear()
+                        vad.reset()
+                        continue
+
+                    rms_now = _rms(data)
+                    if vad.is_speech(
+                        rms_now, in_speech,
+                        getattr(self.ui, "voice_activity_threshold", None),
+                    ):
+                        if not in_speech:
+                            buf.clear()
+                            in_speech = True
+                            loop.call_soon_threadsafe(self.ui.set_voice_activity, True)
+                        buf.extend(data)
+                        last_speech = time.monotonic()
+                        last_rms = rms_now
+                    elif in_speech:
+                        buf.extend(data)
+                        if time.monotonic() - last_speech > _end_silence_seconds(
+                                last_rms, vad.last_threshold, _cfg_silence):
+                            pcm = bytes(buf)
+                            buf.clear()
+                            in_speech = False
+                            vad.reset()
+                            loop.call_soon_threadsafe(self.ui.set_voice_activity, False)
+                            if len(pcm) >= SEND_SAMPLE_RATE:  # at least ~1 s of speech
+                                self._finalize_speech(pcm)
+            except Exception as e:
+                print(f"[ADHITHIYA] ❌ Mic loop: {e}")
+                try:
+                    loop.call_soon_threadsafe(
+                        self.ui.write_log,
+                        f"ERR: Microphone stream error: {e}. Reopening…")
+                except Exception:          # noqa: BLE001
+                    pass
+                time.sleep(2)
+            finally:
+                loop.call_soon_threadsafe(self.ui.set_voice_activity, False)
+                try:
+                    stream.stop()
+                    stream.close()
+                except Exception:
+                    pass
+            # fall through → outer loop reopens with current settings
 
     def _finalize_speech(self, pcm: bytes) -> None:
         """Transcribe a finished utterance and queue it for the conversation loop."""
@@ -2048,6 +2097,7 @@ class AdhithiyaAssistant:
             dtype="int16",
             blocksize=self._output_blocksize,
             latency="low",
+            device=getattr(self.ui, "audio_output_device", None),
         )
         stream.start()
 

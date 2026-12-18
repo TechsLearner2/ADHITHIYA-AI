@@ -3,6 +3,27 @@
 This repository has no tagged or published releases yet. Keep changes under
 **Unreleased** until the first release version is chosen and published.
 
+## Batch F — speaker selector, stable device identity, hotplug recovery (2026-12-17)
+
+Items A8–A12 from the device list:
+
+- **Speaker (output) selector** — `get/save_audio_output_device` in
+  config, a second combo in the audio diagnostics panel, `device=` on
+  the playback `RawOutputStream` (applies next turn — the stream is
+  per-turn), and the test tone now honours the selection too.
+- **Name-based device identity** — combos store the device NAME as the
+  stable ID (indexes shift on USB replug → wrong-device bugs); legacy
+  numeric configs still resolve on first load. Entry 0 is always
+  "System default"; labels show channel counts.
+- **Live apply + hotplug recovery** — mic loop reopens when the
+  configured input device changes (no restart), falls back to the
+  system default when a device vanishes (retrying the real device
+  after 60 s), and reopens on stream errors instead of dying until
+  relaunch (previously any mic exception killed voice permanently).
+- **Device visibility** — `/api/health` now carries `devices`
+  (selected input/output + device counts, null when no audio stack).
+- Tests: +7 → 348 pass, ruff clean.
+
 ## Batch E — latency quick-wins + per-stage metrics (2026-12-17)
 
 Items A2–A7 + B4 from the delay/device lists:
