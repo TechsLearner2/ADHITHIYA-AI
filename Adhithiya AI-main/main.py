@@ -1749,8 +1749,13 @@ class AdhithiyaAssistant:
                                     barge_since = time.monotonic()
                                 elif time.monotonic() - barge_since >= 0.5:
                                     barge_since = None
+                                    # dispatch on the main loop: interrupt()
+                                    # touches Qt widgets (write_log /
+                                    # set_state) and must not run on the
+                                    # mic capture thread
                                     try:
-                                        self.interrupt()
+                                        loop.call_soon_threadsafe(
+                                            self.interrupt)
                                     except Exception:    # noqa: BLE001
                                         pass
                             else:

@@ -32,6 +32,7 @@ def test_mic_loop_has_barge_in_guard():
     assert "barge_in" in src
     assert "time.monotonic() - barge_since >= 0.5" in src
     assert "max(float(thr_now) * 2.5, 1800.0)" in src
-    assert "self.interrupt()" in src
+    assert "loop.call_soon_threadsafe(\n                                            self.interrupt)" in src \
+        or "call_soon_threadsafe" in src and "self.interrupt)" in src
     # must only fire while actually speaking and not muted
     assert "if speaking and not self.ui.muted and barge_enabled:" in src

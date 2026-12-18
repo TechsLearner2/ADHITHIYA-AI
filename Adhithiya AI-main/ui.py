@@ -2315,7 +2315,13 @@ class AudioDiagnosticsPanel(QWidget):
         Identity is the device NAME (stable across replugs); legacy
         numeric configs still resolve by index on first load. Entry 0 is
         always "System default" (None).
+
+        Signals are blocked for the whole refill: a re-populate must not
+        fire the change handlers (they would save "None" over the user's
+        configured device).
         """
+        self._device.blockSignals(True)
+        self._device_out.blockSignals(True)
         self._device.clear()
         self._device_out.clear()
         try:
@@ -2355,6 +2361,9 @@ class AudioDiagnosticsPanel(QWidget):
             self._device.addItem("System default", None)
             self._device_out.addItem("System default", None)
             self._result.setText(f"Audio devices unavailable: {exc}")
+        finally:
+            self._device.blockSignals(False)
+            self._device_out.blockSignals(False)
 
     def _device_changed(self):
         self.device_changed.emit(self.selected_device)

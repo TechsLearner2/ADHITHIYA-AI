@@ -247,7 +247,12 @@
         sys('Remote session active.');
         toast('Connected to ADHITHIYA');
       };
-      ws.onclose = () => {
+      ws.onclose = (e) => {
+        if (e && e.code === 4001) {
+          // server rejected the token — retrying can never succeed
+          sys('Session expired — reload the page to sign in.');
+          return;
+        }
         sys('Connection lost — reconnecting…');
         setTimeout(connect, _reconnectDelay);
         _reconnectDelay = Math.min(_reconnectDelay * 2, 10000);
