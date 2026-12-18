@@ -3,6 +3,22 @@
 This repository has no tagged or published releases yet. Keep changes under
 **Unreleased** until the first release version is chosen and published.
 
+## Batch I — barge-in: talk over the assistant to stop it (2026-12-17)
+
+Item B1 — final item of the two 12-item improvement lists:
+
+- **Barge-in** — while the assistant is speaking, a LOUD voice held
+  for 0.5 s cancels the answer (`interrupt()`, same path as ESC/⏹).
+  The trigger bar is 2.5× the configured speech threshold with a floor
+  of 1800 RMS because the capture path has no echo cancellation — the
+  assistant's own speaker output must never self-interrupt.
+  Configurable: `"barge_in": false` in `api_keys.json` disables it
+  (default on).
+- Tests: +3 → 371 pass, ruff gate green.
+
+With this entry, all 12 + 12 items from both improvement lists are
+shipped (Batches E–I).
+
 ## Batch H — ops hardening: failover, persistence, gates (2026-12-17)
 
 Items B5 + B7–B12:

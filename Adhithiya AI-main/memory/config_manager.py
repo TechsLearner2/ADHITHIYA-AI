@@ -352,6 +352,24 @@ def save_audio_output_device(device) -> None:
         pass
 
 
+def get_barge_in() -> bool:
+    """Barge-in: cancel a spoken answer with your own voice (B1).
+
+    Default ON; set `"barge_in": false` in api_keys.json to require the
+    stop button / ESC instead. The mic-loop threshold sits well above
+    normal speech so the assistant's own speaker output doesn't
+    self-interrupt (no AEC on the capture path).
+    """
+    try:
+        data = load_api_keys()
+    except Exception:        # noqa: BLE001
+        return True
+    v = data.get("barge_in", True)
+    if isinstance(v, bool):
+        return v
+    return str(v).strip().lower() in {"true", "yes", "1", "on"}
+
+
 def get_end_silence_ms() -> int | None:
     """Return the end-of-speech trailing-silence budget in ms, if set.
 

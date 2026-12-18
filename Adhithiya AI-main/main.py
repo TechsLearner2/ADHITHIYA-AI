@@ -1681,6 +1681,12 @@ class AdhithiyaAssistant:
         opened_device = object()          # sentinel — nothing opened yet
         disabled_device = None            # a device that failed to open
         disabled_at = 0.0
+        try:
+            from memory.config_manager import get_barge_in
+            barge_enabled = get_barge_in()
+        except Exception:        # noqa: BLE001
+            barge_enabled = True
+        barge_since: float | None = None
         while True:
             want = getattr(self.ui, "audio_input_device", None)
             if want == disabled_device:
@@ -1727,6 +1733,28 @@ class AdhithiyaAssistant:
                             loop.call_soon_threadsafe(self.ui.set_voice_activity, False)
                         in_speech = False
                         vad.reset()
+                        # B1 — barge-in: a sustained LOUD voice over the
+                        # assistant's own speech cancels it. The bar is
+                        # deliberately high (2.5× the speech threshold,
+                        # floor 1800, held 0.5 s) because the capture
+                        # path has no echo cancellation — the speaker's
+                        # own output must never self-interrupt.
+                        if speaking and not self.ui.muted and barge_enabled:
+                            thr_now = (getattr(self.ui, "voice_activity_threshold", None)
+                                       or 800)
+                            barge_thr = max(float(thr_now) * 2.5, 1800.0)
+                            now_rms = _rms(chunk.tobytes())
+                            if now_rms >= barge_thr:
+                                if barge_since is None:
+                                    barge_since = time.monotonic()
+                                elif time.monotonic() - barge_since >= 0.5:
+                                    barge_since = None
+                                    try:
+                                        self.interrupt()
+                                    except Exception:    # noqa: BLE001
+                                        pass
+                            else:
+                                barge_since = None
                         continue
 
                     data = chunk.tobytes()
