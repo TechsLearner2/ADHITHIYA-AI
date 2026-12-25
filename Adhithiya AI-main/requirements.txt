@@ -1,6 +1,6 @@
 PyQt6
 sounddevice
-openai>=1.40
+openai>=3.74.1
 pillow
 requests
 beautifulsoup4
